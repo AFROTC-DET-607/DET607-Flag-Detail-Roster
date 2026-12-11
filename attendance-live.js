@@ -74,9 +74,13 @@
     window.modal(`<p class="eyebrow">ATTENDANCE CONFIRMATION</p><h2>${escapeHtml(row.cadet_name)}</h2><p>${escapeHtml(detailLabel(row))}</p><div class="form-row"><label>Final status</label><select id="final-attendance-status"><option value="ATTENDED">Attended</option><option value="LATE">Late</option><option value="NO_SHOW">No show</option><option value="EXCUSED">Excused</option></select></div><div class="form-row"><label>Reviewer note (optional)</label><textarea id="final-attendance-note" placeholder="Objective attendance note"></textarea></div><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="save-final-attendance">Confirm attendance</button></div>`);
     $('#save-final-attendance').onclick = async () => {
       const button = $('#save-final-attendance'); button.disabled = true; button.textContent = 'Saving…';
-      const { error } = await window.det607Supabase.rpc('confirm_detail_attendance', { target_assignment_id: assignmentId, new_status: $('#final-attendance-status').value, new_note: $('#final-attendance-note').value.trim() || null });
+      const finalStatus = $('#final-attendance-status').value;
+      const { error } = await window.det607Supabase.rpc('confirm_detail_attendance', { target_assignment_id: assignmentId, new_status: finalStatus, new_note: $('#final-attendance-note').value.trim() || null });
       if (error) { button.disabled = false; button.textContent = 'Confirm attendance'; return toast(error.message); }
       window.close(); toast('Attendance confirmed.'); await load();
+      if (finalStatus === 'NO_SHOW') {
+        document.dispatchEvent(new CustomEvent('det607:no-show-confirmed', { detail: { assignmentId } }));
+      }
     };
   }
   document.addEventListener('det607:profile', event => { profile = event.detail.profile; $('#record-attendance').hidden = true; window.renderAttendance = render; load(); });

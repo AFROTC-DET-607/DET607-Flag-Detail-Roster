@@ -1,6 +1,6 @@
 // Live counseling workflow. This replaces the old in-memory counseling demo once a user is signed in.
 (() => {
-  const state = { profile: null, cases: [], assignments: [], loading: false };
+  const state = { profile: null, cases: [], assignments: [], semesters: [], activeSemester: null, loading: false };
   const $ = selector => document.querySelector(selector);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
   const isStaff = () => {
@@ -8,6 +8,7 @@
     return profile && (profile.cadet_type === 'POC' || ['ADMIN', 'SUPER_ADMIN'].includes(profile.admin_level));
   };
   const canReview = () => ['ADMIN', 'SUPER_ADMIN'].includes(state.profile?.admin_level);
+  const isSuperAdmin = () => state.profile?.admin_level === 'SUPER_ADMIN';
   const formatStatus = value => ({
     AWAITING_CADET_SIGNATURE: 'Awaiting your signature',
     SIGNED_AWAITING_REVIEW: 'Signed — awaiting review',
@@ -67,15 +68,37 @@
     }));
   }
 
+  async function loadSemesters() {
+    if (!window.det607Supabase || !state.profile) return;
+    const { data, error } = await window.det607Supabase.from('counseling_semesters')
+      .select('id,label,start_date,end_date,active').order('start_date', { ascending: false });
+    if (error) throw error;
+    state.semesters = data || [];
+    state.activeSemester = state.semesters.find(item => item.active) || null;
+    const panel = $('#counseling-semester-admin');
+    if (panel) panel.hidden = !isSuperAdmin();
+    const select = $('#active-counseling-semester');
+    if (select) {
+      select.innerHTML = state.semesters.length
+        ? state.semesters.map(item => `<option value="${item.id}" ${item.active ? 'selected' : ''}>${escapeHtml(item.label)} · ${escapeHtml(item.start_date)} to ${escapeHtml(item.end_date)}${item.active ? ' (active)' : ''}</option>`).join('')
+        : '<option value="">No semester configured</option>';
+    }
+    const summary = $('#active-semester-summary');
+    if (summary) summary.textContent = state.activeSemester
+      ? `Progression resets within ${state.activeSemester.label}.`
+      : 'Set up and activate a semester before generating progressive no-show counseling.';
+  }
+
   async function loadCases() {
     if (!state.profile || !window.det607Supabase) return;
     state.loading = true;
     renderCases();
     try {
       await loadAssignments();
+      await loadSemesters();
       const { data, error } = await window.det607Supabase
         .from('counseling_cases')
-        .select('id,assignment_id,cadet_id,initiated_by,status,facts,reason,incident_description,expected_standards,corrective_action,drafted_text,sent_at,cadet_explanation,cadet_dispute,acknowledged,signed_name,signed_at,supervisor_remarks,void_reason,created_at')
+        .select('id,attendance_id,assignment_id,cadet_id,initiated_by,status,facts,reason,incident_description,expected_standards,corrective_action,drafted_text,sent_at,cadet_explanation,cadet_dispute,acknowledged,signed_name,signed_at,supervisor_remarks,void_reason,created_at,semester_id,stage,no_show_count,counseling_kind')
         .order('created_at', { ascending: false });
       if (error) throw error;
       state.cases = data || [];
@@ -110,6 +133,8 @@
     if (dashboardReview) dashboardReview.textContent = String(pendingCount);
     const newCase = $('#new-case');
     if (newCase) newCase.hidden = !isStaff();
+    const generatedCase = $('#generate-no-show-case');
+    if (generatedCase) generatedCase.hidden = !isStaff();
     if (state.loading) { list.innerHTML = '<p class="muted">Loading counseling records…</p>'; return; }
     if (!state.cases.length) { list.innerHTML = '<p class="muted">No counseling records are available for your account.</p>'; return; }
     list.innerHTML = state.cases.map(item => {
@@ -123,12 +148,90 @@
   function newCaseForm() {
     if (!isStaff()) return showToast('Only POCs, admins, and super admins can initiate counseling.');
     const pocOnly = state.profile?.cadet_type === 'POC' && !['ADMIN', 'SUPER_ADMIN'].includes(state.profile?.admin_level);
-    const eligibleAssignments = pocOnly ? state.assignments.filter(assignment => assignment.profiles?.cadet_type === 'GMC') : state.assignments;
+    const eligibleAssignments = state.assignments.filter(assignment => {
+      if (pocOnly && assignment.profiles?.cadet_type !== 'GMC') return false;
+      if (assignment.profiles?.cadet_type === 'POC' && !isSuperAdmin()) return false;
+      return true;
+    });
     const options = eligibleAssignments.map(assignment => `<option value="${assignment.id}">${escapeHtml(assignment.profiles?.full_name || 'Cadet')} — ${escapeHtml(assignmentLabel(assignment))}</option>`).join('');
     if (!options) return showToast('There are no active assignments available for counseling.');
     openModal(`<p class="eyebrow">COUNSELING</p><h2>Initiate counseling</h2><p>Choose an actual flag-detail assignment. Start with objective facts; the cadet will be able to review and sign after you send it.</p><div class="form-row"><label>Assigned cadet and detail</label><select id="counseling-assignment">${options}</select></div><div class="form-row"><label>Reason</label><input id="counseling-reason" placeholder="e.g., Attendance accountability"></div><div class="form-row"><label>Objective facts</label><textarea id="counseling-facts" placeholder="What happened, when, and any follow-up already taken."></textarea></div><div class="form-row"><label>Expected standard</label><textarea id="counseling-standard" placeholder="Expected reporting, attendance, or accountability standard."></textarea></div><div class="form-row"><label>Corrective action</label><textarea id="counseling-action" placeholder="Required corrective action or follow-up."></textarea></div><div class="modal-actions"><button class="secondary" id="save-counseling-draft">Save draft</button><button class="primary" id="send-counseling">Send to cadet</button></div>`);
+    $('#counseling-assignment').onchange = () => {
+      const selected = assignmentFor($('#counseling-assignment').value);
+      if (selected?.profiles?.cadet_type === 'POC') {
+        $('#counseling-reason').value = 'POC leadership accountability';
+        $('#counseling-standard').value = 'POC leadership requires dependable execution of assigned duties, timely communication, and personal accountability for the standard expected of the cadets they lead.';
+        $('#counseling-action').value = 'Meet with the Wing Chief of Staff for corrective guidance, document the corrective steps, and demonstrate reliable performance on all remaining leadership duties.';
+      }
+    };
     $('#save-counseling-draft').onclick = () => saveNewCase(false);
     $('#send-counseling').onclick = () => saveNewCase(true);
+  }
+
+  async function noShowCounselingForm() {
+    if (!isStaff()) return showToast('Only POCs and administrators can generate counseling.');
+    if (!state.activeSemester) return showToast('The Super Admin must create and activate the current semester first.');
+    const { data, error } = await window.det607Supabase.from('attendance')
+      .select('assignment_id').eq('status', 'NO_SHOW').not('confirmed_at', 'is', null);
+    if (error) return showToast(`Confirmed no-shows could not load: ${error.message}`);
+    const ids = new Set((data || []).map(item => item.assignment_id));
+    const pocOnly = state.profile?.cadet_type === 'POC' && !canReview();
+    const options = state.assignments.filter(item => ids.has(item.id)
+      && item.detail_date >= state.activeSemester.start_date && item.detail_date <= state.activeSemester.end_date
+      && (!pocOnly || item.profiles?.cadet_type === 'GMC')
+      && (item.profiles?.cadet_type !== 'POC' || isSuperAdmin()))
+      .map(item => `<option value="${item.id}">${escapeHtml(item.profiles?.full_name || 'Member')} — ${escapeHtml(assignmentLabel(item))}</option>`).join('');
+    if (!options) return showToast(`No eligible confirmed no-shows were found in ${state.activeSemester.label}.`);
+    openModal(`<p class="eyebrow">${escapeHtml(state.activeSemester.label.toUpperCase())}</p><h2>Generate no-show counseling</h2><p>The system counts confirmed, unwaived no-shows inside the active semester and selects the matching stage. POC recipients require Super Admin approval.</p><div class="form-row"><label>Confirmed no-show</label><select id="no-show-assignment">${options}</select></div><div class="modal-actions"><button class="secondary" id="cancel-no-show">Cancel</button><button class="primary" id="create-no-show-counseling">Generate counseling</button></div>`);
+    $('#cancel-no-show').onclick = closeModal;
+    $('#create-no-show-counseling').onclick = async () => {
+      const button = $('#create-no-show-counseling'); button.disabled = true; button.textContent = 'Generating…';
+      await generateNoShowCounseling($('#no-show-assignment').value);
+    };
+  }
+
+  async function generateNoShowCounseling(assignmentId) {
+    const { data, error } = await window.det607Supabase.rpc('create_no_show_counseling', { target_assignment_id: assignmentId });
+    if (error) { const button = $('#create-no-show-counseling'); if (button) { button.disabled = false; button.textContent = 'Generate counseling'; } return showToast(error.message); }
+    const created = Array.isArray(data) ? data[0] : data;
+    if (!created?.id) { closeModal(); await loadCases(); return showToast('Counseling record was generated.'); }
+    let emailError = null;
+    let emailSent = Boolean(created.sent_at);
+    if (!emailSent && created.status === 'AWAITING_CADET_SIGNATURE') {
+      try { await sendSignatureEmail(created); emailSent = true; } catch (sendError) { emailError = sendError; }
+    }
+    closeModal();
+    await loadCases();
+    openCase(created.id);
+    showToast(emailError
+      ? `Stage ${created.stage || ''} counseling was generated for ${created.no_show_count || ''} unwaived no-show(s), but email failed: ${emailError.message}`
+      : emailSent ? `Stage ${created.stage || ''} counseling generated and sent for signature.` : `Stage ${created.stage || ''} counseling record is available in the case list.`);
+  }
+
+  function createSemesterForm() {
+    if (!isSuperAdmin()) return;
+    openModal(`<p class="eyebrow">SUPER ADMIN · WING CHIEF OF STAFF</p><h2>Add semester</h2><p>Each semester has its own no-show progression. Activating the new semester starts a fresh count within its date range.</p><div class="form-row"><label>Semester name</label><input id="semester-label" placeholder="Spring 2027" maxlength="80"></div><div class="form-row"><label>Start date</label><input id="semester-start" type="date"></div><div class="form-row"><label>End date</label><input id="semester-end" type="date"></div><div class="modal-actions"><button class="secondary" id="cancel-semester">Cancel</button><button class="primary" id="save-semester">Create semester</button></div>`);
+    $('#cancel-semester').onclick = closeModal;
+    $('#save-semester').onclick = async () => {
+      const button = $('#save-semester'); button.disabled = true; button.textContent = 'Saving…';
+      const { data, error } = await window.det607Supabase.rpc('create_counseling_semester', {
+        new_label: $('#semester-label').value.trim(), new_start_date: $('#semester-start').value, new_end_date: $('#semester-end').value
+      });
+      if (error) { button.disabled = false; button.textContent = 'Create semester'; return showToast(error.message); }
+      const semesterId = data;
+      const { error: activateError } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: semesterId });
+      if (activateError) { closeModal(); await loadSemesters(); return showToast(`Semester created, but could not be activated: ${activateError.message}`); }
+      closeModal(); await loadSemesters(); showToast('Semester created and activated.');
+    };
+  }
+
+  async function activateSemester() {
+    if (!isSuperAdmin()) return;
+    const target = $('#active-counseling-semester')?.value;
+    if (!target) return showToast('Create a semester first.');
+    const { error } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: target });
+    if (error) return showToast(error.message);
+    await loadSemesters(); showToast('Active counseling semester updated.');
   }
 
   async function saveNewCase(send) {
@@ -170,16 +273,20 @@
     const canResend = isStaff() && item.status === 'AWAITING_CADET_SIGNATURE'
       && (canReview() || item.initiated_by === state.profile.id);
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
-    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p><p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
+    const semester = state.semesters.find(value => value.id === item.semester_id);
+    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p><div class="counseling-template">${escapeHtml(item.drafted_text || '')}</div>` : '';
+    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
     if (canSign) {
-      openModal(`${details}<div class="form-row"><label>Your explanation</label><textarea id="cadet-explanation" placeholder="Explain what happened and any relevant context."></textarea></div><div class="form-row"><label>Your response</label><label><input name="counseling-response" type="radio" value="ACCEPTED" checked> I accept this counseling record.</label><label><input name="counseling-response" type="radio" value="DISPUTED"> I dispute this counseling record.</label></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> I acknowledge I reviewed this counseling record.</label></div><div class="form-row"><label>Type your full name</label><input id="cadet-signed-name" placeholder="Your full name"></div><div class="modal-actions"><button class="primary" id="sign-counseling">Sign and submit</button></div>`);
+      openModal(`${details}<div class="form-row"><label>Your explanation (optional)</label><textarea id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label>Your response</label><label><input name="counseling-response" type="radio" value="ACCEPTED" checked> I accept this counseling record.</label><label><input name="counseling-response" type="radio" value="DISPUTED"> I dispute this counseling record.</label></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> My signature acknowledges receipt of this notice, not agreement with it.</label></div><div class="form-row"><label>Type your full name</label><input id="cadet-signed-name" placeholder="Your full name"></div><div class="modal-actions"><button class="primary" id="sign-counseling">Sign and submit</button></div>`);
       $('#sign-counseling').onclick = () => signCase(item.id);
     } else if (review) {
-      openModal(`${details}<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation || 'None submitted')}</p><p><strong>Dispute:</strong><br>${escapeHtml(item.cadet_dispute || 'None')}</p><div class="form-row"><label>Supervisor remarks</label><textarea id="supervisor-remarks" placeholder="Outcome or follow-up."></textarea></div><div class="modal-actions"><button class="secondary" id="void-counseling">Void record</button><button class="primary" id="complete-counseling">Complete review</button></div>`);
+      openModal(`${details}<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation || 'None submitted')}</p><p><strong>Response:</strong><br>${escapeHtml(item.cadet_dispute ? 'Disputed' : 'Accepted')}</p><div class="form-row"><label>Supervisor remarks</label><textarea id="supervisor-remarks" placeholder="Outcome or follow-up."></textarea></div><div class="modal-actions">${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}<button class="secondary" id="void-counseling">Void record</button><button class="primary" id="complete-counseling">Complete review</button></div>`);
       $('#complete-counseling').onclick = () => reviewCase(item.id, 'COMPLETED');
       $('#void-counseling').onclick = () => reviewCase(item.id, 'VOIDED');
+      const waive = $('#waive-no-show');
+      if (waive) waive.onclick = () => waiveNoShow(item);
     } else {
-      openModal(`${details}${item.cadet_explanation ? `<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation)}</p>` : ''}<div class="modal-actions">${canManageDraft ? '<button class="danger" id="delete-counseling-draft">Delete draft</button><button class="secondary" id="edit-counseling-draft">Edit draft</button><button class="primary" id="send-counseling-draft">Send to cadet</button>' : ''}${canResend ? '<button class="secondary" id="resend-counseling-email">Resend email</button>' : ''}<button class="secondary" onclick="document.querySelector('#modal').classList.remove('show')">Close</button></div>`);
+      openModal(`${details}${item.cadet_explanation ? `<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation)}</p>` : ''}<div class="modal-actions">${canManageDraft ? '<button class="danger" id="delete-counseling-draft">Delete draft</button><button class="secondary" id="edit-counseling-draft">Edit draft</button><button class="primary" id="send-counseling-draft">Send to cadet</button>' : ''}${canResend ? '<button class="secondary" id="resend-counseling-email">Resend email</button>' : ''}${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}<button class="secondary" onclick="document.querySelector('#modal').classList.remove('show')">Close</button></div>`);
       const editDraft = $('#edit-counseling-draft');
       if (editDraft) editDraft.onclick = () => editDraftCase(item);
       const sendDraft = $('#send-counseling-draft');
@@ -201,7 +308,20 @@
           showToast(`Counseling email was not sent: ${error.message}`);
         }
       };
+      const waive = $('#waive-no-show');
+      if (waive) waive.onclick = () => waiveNoShow(item);
     }
+  }
+
+  async function waiveNoShow(item) {
+    const button = $('#waive-no-show');
+    const reason = prompt('Enter the reason for waiving this no-show from future stage counts:');
+    if (!reason?.trim()) return;
+    if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+    const { error } = await window.det607Supabase.rpc('grant_no_show_waiver', { target_attendance_id: item.attendance_id, waiver_reason: reason.trim() });
+    if (error) { if (button) { button.disabled = false; button.textContent = 'Grant no-show waiver'; } return showToast(error.message); }
+    showToast('No-show waived from future semester stage counts. Existing counseling remains in the record.');
+    closeModal(); await loadCases();
   }
 
   function editDraftCase(item) {
@@ -247,7 +367,7 @@
     const explanation = $('#cadet-explanation').value.trim();
     const response = document.querySelector('input[name="counseling-response"]:checked')?.value || 'ACCEPTED';
     const typedName = $('#cadet-signed-name').value.trim();
-    if (!$('#cadet-acknowledge').checked || !explanation || !typedName) return showToast('Explanation, acknowledgment, and typed name are required.');
+    if (!$('#cadet-acknowledge').checked || !typedName) return showToast('Receipt acknowledgment and typed name are required.');
     const dispute = response === 'DISPUTED' ? 'Cadet disputes this counseling record.' : null;
     const { error } = await window.det607Supabase.rpc('sign_my_counseling', { case_id: id, explanation, dispute, typed_name: typedName });
     if (error) return showToast(error.message);
@@ -265,7 +385,13 @@
   document.addEventListener('det607:profile', event => {
     state.profile = event.detail.profile;
     $('#new-case').onclick = newCaseForm;
+    $('#generate-no-show-case').onclick = noShowCounselingForm;
+    $('#create-counseling-semester').onclick = createSemesterForm;
+    $('#activate-counseling-semester').onclick = activateSemester;
     window.renderCases = renderCases;
     loadCases();
+  });
+  document.addEventListener('det607:no-show-confirmed', event => {
+    generateNoShowCounseling(event.detail.assignmentId).catch(error => showToast(`Counseling could not be generated: ${error.message}`));
   });
 })();
