@@ -9,6 +9,7 @@ const headers = {
 
 const respond = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), { status, headers });
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 
 Deno.serve(async request => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
@@ -60,11 +61,12 @@ Deno.serve(async request => {
     const emailResponse = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         from: "DET 607 Flag Detail <noreply@mail.det607flagdetail.com>",
         to: [cadet.email],
         subject: "Reset your DET 607 Flag Detail password",
-        html: `<h2>DET 607 Flag Detail Management</h2><p>Hello ${String(cadet.full_name || "Cadet")},</p><p>A DET 607 Super Admin requested a password-reset link for your roster account.</p><p><a href="${recovery.properties.action_link}">Set a new password</a></p><p>If you did not expect this message, contact your DET 607 Super Admin before using the link.</p>`,
+        html: `<h2>DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(cadet.full_name || "Cadet")},</p><p>A DET 607 Super Admin requested a password-reset link for your roster account.</p><p><a href="${escapeHtml(recovery.properties.action_link)}">Set a new password</a></p><p>If you did not expect this message, contact your DET 607 Super Admin before using the link.</p>`,
       }),
     });
     if (!emailResponse.ok) {

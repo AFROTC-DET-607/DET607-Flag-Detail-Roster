@@ -6,7 +6,8 @@
   let profile = null;
   let rows = [];
   const isAdmin = () => ['ADMIN', 'SUPER_ADMIN'].includes(profile?.admin_level);
-  const isPocLead = () => profile?.cadet_type === 'POC' && !isAdmin();
+  const isPoc = () => profile?.cadet_type === 'POC';
+  const isSuperAdmin = () => profile?.admin_level === 'SUPER_ADMIN';
   const displayStatus = value => ({ PENDING: 'Pending confirmation', ATTENDED: 'Attended', LATE: 'Late', NO_SHOW: 'No show', EXCUSED: 'Excused' })[value] || value;
   const militaryClock = value => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)).replace(':', '');
   const detailLabel = row => `${new Date(`${row.detail_date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${row.detail_type === 'REVEILLE' ? 'Reveille' : 'Retreat'}`;
@@ -16,13 +17,17 @@
   const checkInIsOpen = row => Date.now() >= checkInOpensAt(row);
 
   function canConfirm(row) {
-    return isAdmin() || (isPocLead() && row.cadet_type === 'GMC' && row.cadet_id !== profile.id);
+    // Administrative authority takes precedence over classification. A POC
+    // who is also an Admin may confirm their own record; ordinary POCs may not.
+    if (isAdmin()) return true;
+    if (isPoc()) return row.cadet_id !== profile.id;
+    return false;
   }
   function render() {
     const list = $('#attendance-list');
     if (!list || !profile) return;
     const heading = document.querySelector('#attendance-description');
-    if (heading) heading.textContent = isAdmin() ? 'Confirm any attendance record, including your own. Cadets can check in first; every final decision is recorded.' : isPocLead() ? 'Confirm GMC attendance for flag details you lead. Your own attendance is confirmed by an administrator.' : 'Check in for your own assigned flag detail. A POC lead will confirm the final attendance record.';
+    if (heading) heading.textContent = isSuperAdmin() ? 'Review and confirm any attendance record, including your own. Cadets can check in first; every final decision is recorded.' : isAdmin() ? 'Review and confirm any attendance record, including your own. Cadets can check in first; every final decision is recorded.' : isPoc() ? 'Review and confirm attendance for all other members. You can check in for your own detail; a Super Admin must confirm your attendance.' : 'Check in for your own assigned flag detail. A POC will confirm the final attendance record.';
     if (!rows.length) { list.innerHTML = '<p class="muted">No attendance records or review assignments are available.</p>'; return; }
     list.innerHTML = rows.map(row => {
       // `is_own` is determined by the secured roster RPC.  Using it avoids a
@@ -30,7 +35,7 @@
       // A GMC roster response is restricted to that GMC's own assignments.
       // Keep the button available even while a newly refreshed profile has an
       // older client-side id than the signed-in Supabase session.
-      const own = row.is_own === true || row.is_own === 'true' || row.cadet_id === profile.id || (!isAdmin() && !isPocLead());
+      const own = row.is_own === true || row.is_own === 'true' || row.cadet_id === profile.id || (!isAdmin() && !isPoc());
       // Check-in opens one hour before report time and remains available until
       // the cadet checks in or a reviewer confirms the final attendance.
       const canCheckIn = own && !row.confirmed_at && !row.self_checked_in_at && checkInIsOpen(row);

@@ -53,21 +53,18 @@
     });
     if (error) throw new Error(await notificationFailure(error, data));
     if (!data?.ok) throw new Error(data?.error || 'Email service did not confirm delivery.');
-    const { error: sentAtError } = await window.det607Supabase
-      .from('counseling_cases')
-      .update({ sent_at: new Date().toISOString() })
-      .eq('id', caseItem.id);
+    const { error: sentAtError } = await window.det607Supabase.rpc('mark_counseling_email_sent', { target_case_id: caseItem.id });
     if (sentAtError) throw sentAtError;
   }
 
   async function loadAssignments() {
-    const { data, error } = await window.det607Supabase
-      .from('assignments')
-      .select('id,cadet_id,position,detail_id,profiles!assignments_cadet_id_fkey(full_name,cadet_type),details!assignments_detail_id_fkey(detail_date,detail_type)')
-      .is('removed_at', null)
-      .order('assigned_at', { ascending: false });
+    const { data, error } = await window.det607Supabase.rpc('get_counseling_assignments');
     if (error) throw error;
-    state.assignments = (data || []).map(item => ({ ...item, ...item.details }));
+    state.assignments = (data || []).map(item => ({
+      id: item.assignment_id, cadet_id: item.cadet_id, position: item.assignment_position,
+      profiles: { full_name: item.full_name, cadet_type: item.cadet_type },
+      detail_date: item.detail_date, detail_type: item.detail_type
+    }));
   }
 
   async function loadCases() {
@@ -170,7 +167,8 @@
     const isCadet = item.cadet_id === state.profile.id;
     const canSign = isCadet && item.status === 'AWAITING_CADET_SIGNATURE';
     const review = canReview() && ['SIGNED_AWAITING_REVIEW', 'DISPUTED_AWAITING_REVIEW'].includes(item.status);
-    const canResend = isStaff() && item.status === 'AWAITING_CADET_SIGNATURE';
+    const canResend = isStaff() && item.status === 'AWAITING_CADET_SIGNATURE'
+      && (canReview() || item.initiated_by === state.profile.id);
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
     const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p><p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
     if (canSign) {
