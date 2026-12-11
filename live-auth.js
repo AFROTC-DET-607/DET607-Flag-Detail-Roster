@@ -46,7 +46,28 @@ function showSetup(email, mode = 'invite') {
 
 function showOnboarding(profile,email,session){authScreen.hidden=false;appShell.hidden=true;authForm.innerHTML=`<p class="eyebrow">CADET ONBOARDING</p><h2>Complete your profile</h2><p class="muted">Add your roster information before using the flag-detail portal.</p><label>Email<input value="${escapeRosterText(email)}" readonly></label><label>Phone number<input id="onboard-phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="555-555-5555" required></label><small>Enter a 10-digit U.S. phone number.</small><label>Class level<select id="onboard-level" required><option value="">Select level</option>${[100,150,200,250,300,400,500,600].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>School<select id="onboard-school" required><option value="">Select school</option><option value="FSU">FSU — Fayetteville State University</option><option value="UNCP">UNCP — University of North Carolina at Pembroke</option><option value="MU">MU — Methodist University</option><option value="FTCC">FTCC — Fayetteville Technical Community College</option><option value="CU">CU — Campbell University</option><option value="OTHER">Other</option></select></label><label id="onboard-other-wrap" hidden>Other school name<input id="onboard-other"></label><button class="primary" type="submit">Complete profile</button>`;const school=document.querySelector('#onboard-school');school.onchange=()=>document.querySelector('#onboard-other-wrap').hidden=school.value!=='OTHER';authForm.onsubmit=async e=>{e.preventDefault();const button=authForm.querySelector('button[type="submit"]'),phone=document.querySelector('#onboard-phone').value.trim(),digits=phone.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,''),schoolCode=school.value,other=document.querySelector('#onboard-other').value.trim();if(digits.length!==10)return authStatus('Enter a valid 10-digit U.S. phone number.','error');if(schoolCode==='OTHER'&&!other)return authStatus('Enter your school name.','error');button.disabled=true;button.textContent='Saving profile…';authStatus('Saving your details…');const {error}=await supabaseClient.rpc('update_my_profile_details',{new_phone:digits,new_class_level:Number(document.querySelector('#onboard-level').value),new_flight_name:null,new_school_code:schoolCode,new_other_school_name:other||null});if(error){button.disabled=false;button.textContent='Complete profile';return authStatus(error.message,'error')}const done=await supabaseClient.rpc('complete_my_onboarding');if(done.error){button.disabled=false;button.textContent='Complete profile';return authStatus(done.error.message,'error')}authStatus('Profile saved. Opening Flag Detail Management…','success');sessionStorage.removeItem(inviteOnboardingKey);await new Promise(resolve=>setTimeout(resolve,700));await applySession(session)}}
 
-function applyRoleAccess(profile){const staff=['ADMIN','SUPER_ADMIN'].includes(profile?.admin_level),superAdmin=profile?.admin_level==='SUPER_ADMIN';document.querySelector('#publish').hidden=!superAdmin;document.querySelector('#assign-cadet').hidden=!superAdmin;document.querySelector('#block-date').hidden=!superAdmin;document.querySelector('#update-logo').hidden=!superAdmin;document.querySelector('#reset-month-schedule').hidden=!superAdmin;document.querySelector('#reports-nav').hidden=!superAdmin;document.querySelector('#edit-times')?.parentElement&&(document.querySelector('#edit-times').parentElement.hidden=!staff);document.querySelector('[data-view="attendance"]').hidden=false;document.querySelector('[data-view="counseling"]').hidden=false;document.querySelector('#record-attendance').hidden=true;document.querySelector('#new-case').hidden=!staff;const pocCounselingNote=document.querySelector('#counseling-poc-note');if(pocCounselingNote)pocCounselingNote.hidden=profile?.cadet_type!=='POC';document.querySelector('#edit-important-contact').hidden=!staff;document.querySelector('#monthly-workload-report').hidden=!staff;}
+function applyRoleAccess(profile){
+  const staff=['ADMIN','SUPER_ADMIN'].includes(profile?.admin_level),superAdmin=profile?.admin_level==='SUPER_ADMIN';
+  const setHidden=(selector,hidden)=>{const element=document.querySelector(selector);if(element)element.hidden=hidden;};
+  // The HTML and JavaScript can be refreshed independently by the CDN. Treat
+  // optional controls as optional so a stale/mixed asset cannot abort sign-in
+  // and make the entire roster appear to have disappeared.
+  setHidden('#publish',!superAdmin);
+  setHidden('#assign-cadet',!superAdmin);
+  setHidden('#block-date',!superAdmin);
+  setHidden('#update-logo',!superAdmin);
+  setHidden('#reset-month-schedule',!superAdmin);
+  setHidden('#reports-nav',!superAdmin);
+  const editTimes=document.querySelector('#edit-times');
+  if(editTimes?.parentElement)editTimes.parentElement.hidden=!staff;
+  setHidden('[data-view="attendance"]',false);
+  setHidden('[data-view="counseling"]',false);
+  setHidden('#record-attendance',true);
+  setHidden('#new-case',!staff);
+  setHidden('#counseling-poc-note',profile?.cadet_type!=='POC');
+  setHidden('#edit-important-contact',!staff);
+  setHidden('#monthly-workload-report',!staff);
+}
 
 const defaultPortalLogo = 'assets/det607-logo.png';
 function applyPortalLogo(logoUrl) {
@@ -719,7 +740,18 @@ async function applySession(session) {
   }
   if (!profile.onboarding_complete && isInviteOnboarding()) return showOnboarding(profile, session.user?.email || '', session);
   try { await loadLiveRoster(profile, session.user?.email); authScreen.hidden = true; appShell.hidden = false; }
-  catch (loadError) { authStatus(`Roster access is configured, but the schedule could not load: ${loadError.message}`, 'error'); }
+  catch (loadError) {
+    // Keep a validly authenticated member out of the sign-in loop when an
+    // optional roster read or page control fails. The session remains intact;
+    // give them a retry path and make the load failure explicit.
+    authScreen.hidden = false;
+    appShell.hidden = true;
+    authStatus(`You are signed in, but roster data could not load: ${loadError.message}`, 'error');
+    authForm.innerHTML = '<p class="eyebrow">SIGNED IN · DATA LOAD ISSUE</p><p class="muted">Your account is still signed in. Retry the roster load; your saved schedule and semester records remain on the server.</p><div class="modal-actions"><button class="secondary" id="retry-roster-load" type="button">Retry loading</button><button class="secondary" id="refresh-portal" type="button">Refresh portal</button><button class="secondary" id="sign-out-after-load-error" type="button">Sign out</button></div>';
+    document.querySelector('#retry-roster-load').onclick = () => applySession(session);
+    document.querySelector('#refresh-portal').onclick = () => window.location.reload();
+    document.querySelector('#sign-out-after-load-error').onclick = async () => { await supabaseClient.auth.signOut(); window.location.reload(); };
+  }
 }
 
 authForm.addEventListener('submit', async event => {

@@ -221,7 +221,16 @@
       const semesterId = data;
       const { error: activateError } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: semesterId });
       if (activateError) { closeModal(); await loadSemesters(); return showToast(`Semester created, but could not be activated: ${activateError.message}`); }
-      closeModal(); await loadSemesters(); showToast('Semester created and activated.');
+      closeModal();
+      try {
+        await loadSemesters();
+        if (!state.semesters.some(item => item.id === semesterId && item.active)) {
+          throw new Error('The new semester was created, but it could not be read back. Refresh and verify your account access before retrying.');
+        }
+      } catch (reloadError) {
+        return showToast(`Semester saved, but the list did not refresh: ${reloadError.message}`);
+      }
+      showToast('Semester created and activated.');
     };
   }
 
@@ -231,7 +240,15 @@
     if (!target) return showToast('Create a semester first.');
     const { error } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: target });
     if (error) return showToast(error.message);
-    await loadSemesters(); showToast('Active counseling semester updated.');
+    try {
+      await loadSemesters();
+      if (!state.semesters.some(item => item.id === target && item.active)) {
+        throw new Error('The selected semester did not appear as active after saving.');
+      }
+      showToast('Active counseling semester updated.');
+    } catch (reloadError) {
+      showToast(`Semester change may have saved, but the list did not refresh: ${reloadError.message}`);
+    }
   }
 
   async function saveNewCase(send) {
