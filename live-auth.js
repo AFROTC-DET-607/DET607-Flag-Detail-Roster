@@ -45,7 +45,7 @@ function showSetup(email, mode = 'invite') {
 
 function showOnboarding(profile,email,session){authScreen.hidden=false;appShell.hidden=true;authForm.innerHTML=`<p class="eyebrow">CADET ONBOARDING</p><h2>Complete your profile</h2><p class="muted">Add your roster information before using the flag-detail portal.</p><label>Email<input value="${email}" readonly></label><label>Phone number<input id="onboard-phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="555-555-5555" required></label><small>Enter a 10-digit U.S. phone number.</small><label>Class level<select id="onboard-level" required><option value="">Select level</option>${[100,150,200,250,300,400,500,600].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>School<select id="onboard-school" required><option value="">Select school</option><option value="FSU">FSU — Fayetteville State University</option><option value="UNCP">UNCP — University of North Carolina at Pembroke</option><option value="MU">MU — Methodist University</option><option value="FTCC">FTCC — Fayetteville Technical Community College</option><option value="CU">CU — Campbell University</option><option value="OTHER">Other</option></select></label><label id="onboard-other-wrap" hidden>Other school name<input id="onboard-other"></label><button class="primary" type="submit">Complete profile</button>`;const school=document.querySelector('#onboard-school');school.onchange=()=>document.querySelector('#onboard-other-wrap').hidden=school.value!=='OTHER';authForm.onsubmit=async e=>{e.preventDefault();const button=authForm.querySelector('button[type="submit"]'),phone=document.querySelector('#onboard-phone').value.trim(),digits=phone.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,''),schoolCode=school.value,other=document.querySelector('#onboard-other').value.trim();if(digits.length!==10)return authStatus('Enter a valid 10-digit U.S. phone number.','error');if(schoolCode==='OTHER'&&!other)return authStatus('Enter your school name.','error');button.disabled=true;button.textContent='Saving profile…';authStatus('Saving your details…');const {error}=await supabaseClient.rpc('update_my_profile_details',{new_phone:digits,new_class_level:Number(document.querySelector('#onboard-level').value),new_flight_name:null,new_school_code:schoolCode,new_other_school_name:other||null});if(error){button.disabled=false;button.textContent='Complete profile';return authStatus(error.message,'error')}const done=await supabaseClient.rpc('complete_my_onboarding');if(done.error){button.disabled=false;button.textContent='Complete profile';return authStatus(done.error.message,'error')}authStatus('Profile saved. Opening Flag Detail Management…','success');sessionStorage.removeItem(inviteOnboardingKey);await new Promise(resolve=>setTimeout(resolve,700));await applySession(session)}}
 
-function applyRoleAccess(profile){const staff=['ADMIN','SUPER_ADMIN'].includes(profile?.admin_level),superAdmin=profile?.admin_level==='SUPER_ADMIN';document.querySelector('#publish').hidden=!superAdmin;document.querySelector('#assign-cadet').hidden=!superAdmin;document.querySelector('#block-date').hidden=!superAdmin;document.querySelector('#update-logo').hidden=!superAdmin;document.querySelector('#reset-month-schedule').hidden=!superAdmin;document.querySelector('#edit-times')?.parentElement&&(document.querySelector('#edit-times').parentElement.hidden=!staff);document.querySelector('[data-view="attendance"]').hidden=false;document.querySelector('[data-view="counseling"]').hidden=false;document.querySelector('#record-attendance').hidden=true;document.querySelector('#new-case').hidden=!staff;document.querySelector('#counseling-poc-note').hidden=profile?.cadet_type!=='POC';document.querySelector('#edit-important-contact').hidden=!staff;document.querySelector('#monthly-workload-report').hidden=!staff;}
+function applyRoleAccess(profile){const staff=['ADMIN','SUPER_ADMIN'].includes(profile?.admin_level),superAdmin=profile?.admin_level==='SUPER_ADMIN';document.querySelector('#publish').hidden=!superAdmin;document.querySelector('#assign-cadet').hidden=!superAdmin;document.querySelector('#block-date').hidden=!superAdmin;document.querySelector('#update-logo').hidden=!superAdmin;document.querySelector('#reset-month-schedule').hidden=!superAdmin;document.querySelector('#reports-nav').hidden=!superAdmin;document.querySelector('#edit-times')?.parentElement&&(document.querySelector('#edit-times').parentElement.hidden=!staff);document.querySelector('[data-view="attendance"]').hidden=false;document.querySelector('[data-view="counseling"]').hidden=false;document.querySelector('#record-attendance').hidden=true;document.querySelector('#new-case').hidden=!staff;document.querySelector('#counseling-poc-note').hidden=profile?.cadet_type!=='POC';document.querySelector('#edit-important-contact').hidden=!staff;document.querySelector('#monthly-workload-report').hidden=!staff;}
 
 const defaultPortalLogo = 'assets/det607-logo.png';
 function applyPortalLogo(logoUrl) {
@@ -413,6 +413,51 @@ async function renderMonthlyWorkloadReport() {
   content.querySelectorAll('[data-workload-cadet]').forEach(button => button.onclick = () => assignCadetFromWorkload(button.dataset.workloadCadet));
 }
 
+
+function bindAssignmentNoteReview({ container, button, getAssignments }) {
+  let requestId = 0, loading = false, failed = false, busy = false;
+  const currentAssignments = () => {
+    const seen = new Set();
+    return (getAssignments() || []).filter(item => item?.id && !seen.has(item.id) && seen.add(item.id));
+  };
+  const canSubmit = () => !loading && !failed && !busy && currentAssignments().length > 0 && [...container.querySelectorAll('[data-assignment-note-ack]')].every(input => input.checked);
+  const updateButton = () => { button.disabled = !canSubmit(); };
+  const refresh = async () => {
+    const currentRequest = ++requestId, assignments = currentAssignments();
+    failed = false; loading = assignments.length > 0;
+    container.innerHTML = assignments.length ? '<p class="muted">Checking submitted assignment notes…</p>' : '<p class="muted">Select a member above to check for an assignment note.</p>';
+    updateButton();
+    if (!assignments.length) return;
+    try {
+      const { data, error } = await supabaseClient.rpc('admin_get_all_member_availability');
+      if (error) throw error;
+      if (currentRequest !== requestId) return;
+      const latestNotes = new Map();
+      for (const record of data || []) {
+        if (!String(record.note || '').trim()) continue;
+        const existing = latestNotes.get(record.member_id);
+        const recordDate = `${record.month_start || ''}:${record.updated_at || ''}`;
+        const existingDate = existing ? `${existing.month_start || ''}:${existing.updated_at || ''}` : '';
+        if (!existing || recordDate > existingDate) latestNotes.set(record.member_id, record);
+      }
+      container.innerHTML = assignments.map(member => {
+        const record = latestNotes.get(member.id);
+        if (!record) return `<div class="placement-availability"><strong>${escapeRosterText(member.name)}</strong><p>No availability note is on file.</p><small>Notes are guidance only and do not restrict placement.</small></div>`;
+        const submitted = record.month_start ? new Date(`${record.month_start}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'an earlier month';
+        return `<div class="placement-availability has-note"><strong>Availability note · ${escapeRosterText(member.name)} · ${escapeRosterText(submitted)}</strong><p>${escapeRosterText(record.note)}</p><small>Guidance only. You may still assign this member after reviewing the note.</small></div><label class="placement-note-ack"><input type="checkbox" data-assignment-note-ack="${escapeRosterText(member.id)}"> I have read and considered this note before placement.</label>`;
+      }).join('');
+      loading = false; updateButton();
+    } catch (error) {
+      if (currentRequest !== requestId) return;
+      failed = true; loading = false;
+      container.innerHTML = `<div class="placement-availability error">Could not load assignment notes: ${escapeRosterText(error.message)}. Refresh the page and try again before assigning.</div>`;
+      updateButton();
+    }
+  };
+  container.addEventListener('change', updateButton);
+  return { refresh, canSubmit, setBusy(value) { busy = value; updateButton(); } };
+}
+
 async function assignCadetFromWorkload(cadetId) {
   if (window.det607CurrentProfile?.admin_level !== 'SUPER_ADMIN') return toast('Only the Super Admin can place cadets into a shift.');
   const cadet = monthlyWorkloadCadets.find(item => item.id === cadetId);
@@ -420,14 +465,17 @@ async function assignCadetFromWorkload(cadetId) {
   const detailMonth = monthlyWorkloadMonth || scheduleMonthValue();
   const compatibleDetails = data.details.filter(detail => detail.date.startsWith(detailMonth) && !detail.blocked && (cadet.cadet_type === 'POC' ? !detail.poc : detail.cadets.some(name => !name)));
   if (!compatibleDetails.length) return toast(`There are no open ${cadet.cadet_type === 'POC' ? 'POC' : 'GMC'} positions for ${cadet.full_name} in this month.`);
-  modal(`<p class="eyebrow">QUICK PLACEMENT</p><h2>${escapeRosterText(cadet.full_name)}</h2><p>${escapeRosterText(cadet.cadet_type)} · ${cadet.count} shift${cadet.count === 1 ? '' : 's'} in this month. Choose an eligible open flag detail.</p><div class="form-row"><label>Open shift</label><select id="workload-placement-detail">${compatibleDetails.map(detail => `<option value="${detail.id}">${escapeRosterText(weekdayDetailDate(detail.date))} · ${escapeRosterText(detail.type)} · report ${escapeRosterText(detail.report)}</option>`).join('')}</select></div><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="save-workload-placement">Assign shift</button></div>`);
-  document.querySelector('#save-workload-placement').onclick = async () => {
+  modal(`<p class="eyebrow">QUICK PLACEMENT</p><h2>${escapeRosterText(cadet.full_name)}</h2><p>${escapeRosterText(cadet.cadet_type)} · ${cadet.count} shift${cadet.count === 1 ? '' : 's'} in this month. Choose an eligible open flag detail.</p><div class="form-row"><label>Open shift</label><select id="workload-placement-detail">${compatibleDetails.map(detail => `<option value="${detail.id}">${escapeRosterText(weekdayDetailDate(detail.date))} · ${escapeRosterText(detail.type)} · report ${escapeRosterText(detail.report)}</option>`).join('')}</select></div><div id="workload-placement-note-review" class="assignment-note-review"></div><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="save-workload-placement" disabled>Assign shift</button></div>`);
+  const button = document.querySelector('#save-workload-placement');
+  const noteReview = bindAssignmentNoteReview({ container: document.querySelector('#workload-placement-note-review'), button, getAssignments: () => [{ id: cadet.id, name: cadet.full_name }] });
+  noteReview.refresh();
+  button.onclick = async () => {
+    if (!noteReview.canSubmit()) return toast('Review and acknowledge any availability note before assigning.');
     const detailId = document.querySelector('#workload-placement-detail').value;
     const detail = data.details.find(item => item.id === detailId);
-    const button = document.querySelector('#save-workload-placement');
-    button.disabled = true; button.textContent = 'Assigning…';
+    noteReview.setBusy(true); button.textContent = 'Assigning…';
     const { error } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadet.id });
-    if (error) { button.disabled = false; button.textContent = 'Assign shift'; return toast(error.message); }
+    if (error) { button.textContent = 'Assign shift'; noteReview.setBusy(false); return toast(error.message); }
     try {
       await sendAssignmentNotification(cadet.id, detail);
     } catch (notificationError) { console.error('Assignment saved but notification failed.', notificationError); }
@@ -475,7 +523,7 @@ window.detailModal = async id => {
     return `<div class="detail-row roster-slot"><span>${escapeRosterText(name)}</span></div>`;
   }).join('');
   const poc = detail.poc ? (superAdmin && detail.pocId ? `<select class="detail-row roster-slot inline-replacement" data-current-cadet-id="${detail.pocId}">${options(pocs, 'Select POC cadet', detail.pocId)}</select>` : `<div class="detail-row roster-slot"><span>${escapeRosterText(detail.poc)}</span></div>`) : staff ? `<select class="detail-row roster-slot inline-assignment" data-position="POC"><option value="">Open POC lead position</option>${options(pocs, 'Select POC cadet').replace(/^<option[^>]*>.*?<\/option>/, '')}</select>` : `<div class="detail-row roster-slot open-slot"><span>Open POC lead position</span></div>`;
-  modal(`<p class="eyebrow">${weekdayDetailDate(detail.date)} · ${detail.type}</p><h2>${detail.type} flag detail</h2><p>Report ${detail.report}; ceremony ${detail.time}.</p><div class="form-row"><label>GMC roster (${detail.cadets.filter(Boolean).length}/3)</label>${roster}</div><div class="form-row"><label>POC lead</label>${poc}</div><div class="modal-actions">${staff ? '<button class="secondary" id="detail-edit-times">Edit times</button><button class="primary" id="save-staff-assignments" disabled>Assign selected</button>' : '<button class="primary" id="detail-signup">Select shift</button>'}</div>`);
+  modal(`<p class="eyebrow">${weekdayDetailDate(detail.date)} · ${detail.type}</p><h2>${detail.type} flag detail</h2><p>Report ${detail.report}; ceremony ${detail.time}.</p><div class="form-row"><label>GMC roster (${detail.cadets.filter(Boolean).length}/3)</label>${roster}</div><div class="form-row"><label>POC lead</label>${poc}</div>${staff ? '<div id="detail-assignment-note-review" class="assignment-note-review"></div>' : ''}<div class="modal-actions">${staff ? '<button class="secondary" id="detail-edit-times">Edit times</button><button class="primary" id="save-staff-assignments" disabled>Assign selected</button>' : '<button class="primary" id="detail-signup">Select shift</button>'}</div>`);
   const detailDialog = document.querySelector('#modal-content');
   const reportLine = detailDialog?.querySelector('h2')?.nextElementSibling;
   if (detail.attentionNote && reportLine) {
@@ -496,17 +544,24 @@ window.detailModal = async id => {
   if (staff) {
     document.querySelector('#detail-edit-times').onclick = () => openDetailTimeEditor(detail);
     const saveButton = document.querySelector('#save-staff-assignments');
-    const refreshSaveButton = () => {
-      const hasNewAssignment = [...document.querySelectorAll('.inline-assignment')].some(select => select.value);
-      const hasReplacement = [...document.querySelectorAll('.inline-replacement')].some(select => select.value && select.value !== select.dataset.currentCadetId);
-      saveButton.disabled = !(hasNewAssignment || hasReplacement);
-    };
-    document.querySelectorAll('.inline-assignment, .inline-replacement').forEach(select => select.onchange = refreshSaveButton);
+    const rosterCandidates = new Map([...gmcs, ...pocs].map(cadet => [cadet.id, cadet]));
+    const assignmentReview = bindAssignmentNoteReview({
+      container: document.querySelector('#detail-assignment-note-review'),
+      button: saveButton,
+      getAssignments: () => {
+        const selected = [...document.querySelectorAll('.inline-assignment')].map(select => select.value).filter(Boolean);
+        const replacements = [...document.querySelectorAll('.inline-replacement')].filter(select => select.value && select.value !== select.dataset.currentCadetId).map(select => select.value);
+        return [...new Set([...selected, ...replacements])].map(id => ({ id, name: rosterCandidates.get(id)?.full_name || 'Selected member' }));
+      }
+    });
+    document.querySelectorAll('.inline-assignment, .inline-replacement').forEach(select => select.onchange = () => assignmentReview.refresh());
+    assignmentReview.refresh();
     saveButton.onclick = async () => {
+      if (!assignmentReview.canSubmit()) return toast('Review and acknowledge any availability note before assigning.');
       const newAssignments = [...document.querySelectorAll('.inline-assignment')].map(select => select.value).filter(Boolean);
       const replacements = [...document.querySelectorAll('.inline-replacement')].map(select => ({ currentCadetId: select.dataset.currentCadetId, replacementId: select.value })).filter(item => item.replacementId && item.replacementId !== item.currentCadetId);
       if (!newAssignments.length && !replacements.length) return;
-      saveButton.disabled = true; saveButton.textContent = 'Assigning…';
+      assignmentReview.setBusy(true); saveButton.textContent = 'Assigning…';
       let completed = 0;
       try {
         for (const cadetId of newAssignments) {
@@ -544,15 +599,22 @@ async function openAdminPlacement(detail, requestedPosition = null) {
   if (!choices) return toast('This flag detail is fully staffed.');
   const cadetOptions = type => (type === 'POC' ? pocs : gmcs).map(cadet => `<option value="${cadet.id}">${escapeRosterText(cadet.full_name)}</option>`).join('') || '<option value="">No eligible cadets available</option>';
   const initialPosition = requestedPosition || (openGmc ? 'GMC' : 'POC');
-  modal(`<p class="eyebrow">STAFF ASSIGNMENT</p><h2>Assign cadet</h2><p>Only eligible cadets are listed for this position.</p><div class="form-row"><label>Open position</label><select id="staff-position" ${requestedPosition ? 'disabled' : ''}>${choices}</select></div><div class="form-row"><label>Eligible cadet</label><select id="staff-cadet">${cadetOptions(initialPosition)}</select></div><div class="modal-actions"><button class="secondary" id="cancel-staff-assignment">Cancel</button><button class="primary" id="save-staff-assignment">Assign</button></div>`);
+  modal(`<p class="eyebrow">STAFF ASSIGNMENT</p><h2>Assign cadet</h2><p>Only eligible cadets are listed for this position.</p><div class="form-row"><label>Open position</label><select id="staff-position" ${requestedPosition ? 'disabled' : ''}>${choices}</select></div><div class="form-row"><label>Eligible cadet</label><select id="staff-cadet">${cadetOptions(initialPosition)}</select></div><div id="staff-assignment-note-review" class="assignment-note-review"></div><div class="modal-actions"><button class="secondary" id="cancel-staff-assignment">Cancel</button><button class="primary" id="save-staff-assignment" disabled>Assign</button></div>`);
   document.querySelector('#cancel-staff-assignment').onclick = close;
-  document.querySelector('#staff-position').onchange = event => { document.querySelector('#staff-cadet').innerHTML = cadetOptions(event.target.value); };
-  document.querySelector('#save-staff-assignment').onclick = async () => {
-    const cadetId = document.querySelector('#staff-cadet').value;
+  const staffCadetSelect = document.querySelector('#staff-cadet');
+  const staffAssignButton = document.querySelector('#save-staff-assignment');
+  const assignmentReview = bindAssignmentNoteReview({ container: document.querySelector('#staff-assignment-note-review'), button: staffAssignButton, getAssignments: () => { const candidate = cadets.find(item => item.id === staffCadetSelect.value); return candidate ? [{ id: candidate.id, name: candidate.full_name }] : []; } });
+  assignmentReview.refresh();
+  document.querySelector('#staff-position').onchange = event => { staffCadetSelect.innerHTML = cadetOptions(event.target.value); assignmentReview.refresh(); };
+  staffCadetSelect.addEventListener('change', () => assignmentReview.refresh());
+  staffAssignButton.onclick = async () => {
+    if (!assignmentReview.canSubmit()) return toast('Review and acknowledge any availability note before assigning.');
+    const cadetId = staffCadetSelect.value;
     if (!cadetId) return toast('There is no eligible cadet available for this position.');
     const cadet = cadets.find(item => item.id === cadetId);
+    assignmentReview.setBusy(true); staffAssignButton.textContent = 'Assigning…';
     const { error: assignError } = await supabaseClient.rpc('admin_assign_detail', { target_detail_id: detail.id, target_cadet_id: cadetId });
-    if (assignError) return toast(assignError.message);
+    if (assignError) { staffAssignButton.textContent = 'Assign'; assignmentReview.setBusy(false); return toast(assignError.message); }
     await sendAssignmentNotification(cadetId, detail);
     close(); const { data: { session } } = await supabaseClient.auth.getSession(); await applySession(session); toast(`${cadet.full_name} assigned.`);
   };
@@ -958,43 +1020,20 @@ async function openSuperAdminPlacement() {
   if (error) return toast(error.message);
   const eligibleCadets = (cadets || []).filter(cadet => ['GMC', 'POC'].includes(cadet.cadet_type));
   if (!eligibleCadets.length) return toast('No eligible GMC or POC accounts are available for manual placement.');
-  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. Review any availability note before assigning. Notes are guidance only and do not prevent placement.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${eligibleCadets.map(cadet => `<option value="${cadet.id}">${escapeRosterText(cadet.full_name)} (${escapeRosterText(cadet.cadet_type)})</option>`).join('')}</select></div><div class="placement-availability" id="placement-availability" role="status" aria-live="polite">Loading availability note…</div><label class="placement-note-ack" id="placement-note-ack" hidden><input id="placement-note-read" type="checkbox"> I have read this member’s availability note and considered it before placement.</label><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet" disabled>Place cadet</button></div>`);
-  const refreshPlacementAvailability = async () => {
-    const cadet = eligibleCadets.find(item => item.id === document.querySelector('#placement-cadet').value);
-    const message = document.querySelector('#placement-availability');
-    const acknowledgement = document.querySelector('#placement-note-ack');
-    const acknowledgementInput = document.querySelector('#placement-note-read');
-    const placeButton = document.querySelector('#place-cadet');
-    message.className = 'placement-availability';
-    message.textContent = 'Checking availability note…';
-    acknowledgement.hidden = true;
-    acknowledgementInput.checked = false;
-    placeButton.disabled = true;
-    const { data: availability, error: availabilityError } = await supabaseClient.rpc('admin_get_all_member_availability');
-    if (availabilityError) { message.classList.add('error'); message.textContent = `Availability note could not be checked: ${availabilityError.message}. Refresh or try again before placing this cadet.`; return; }
-    const memberRecords = (availability || []).filter(item => item.member_id === cadet.id)
-      .sort((a, b) => String(b.month_start).localeCompare(String(a.month_start)) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-    const latest = memberRecords[0];
-    const note = latest?.note?.trim();
-    if (!note) { message.textContent = 'No availability note is on file. This guidance does not restrict placement.'; placeButton.disabled = false; return; }
-    const submittedMonth = latest.month_start ? new Date(`${latest.month_start}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'an earlier month';
-    message.classList.add('has-note');
-    message.innerHTML = `<strong>Read before placing · note submitted ${escapeRosterText(submittedMonth)}</strong><p>${escapeRosterText(note)}</p><small>Availability is guidance only. You may still place this cadet after reviewing the note.</small>`;
-    acknowledgement.hidden = false;
-    placeButton.disabled = true;
-  };
-  document.querySelector('#placement-detail').addEventListener('change', refreshPlacementAvailability);
-  document.querySelector('#placement-cadet').addEventListener('change', refreshPlacementAvailability);
-  document.querySelector('#placement-note-read').addEventListener('change', event => { document.querySelector('#place-cadet').disabled = !event.target.checked; });
-  refreshPlacementAvailability();
-  document.querySelector('#place-cadet').onclick = async () => {
+  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. Review the selected member’s assignment note before placing them.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${eligibleCadets.map(cadet => `<option value="${cadet.id}">${escapeRosterText(cadet.full_name)} (${escapeRosterText(cadet.cadet_type)})</option>`).join('')}</select></div><div id="placement-note-review" class="assignment-note-review"></div><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet" disabled>Place cadet</button></div>`);
+  const placementButton = document.querySelector('#place-cadet');
+  const noteReview = bindAssignmentNoteReview({ container: document.querySelector('#placement-note-review'), button: placementButton, getAssignments: () => { const cadet = eligibleCadets.find(item => item.id === document.querySelector('#placement-cadet').value); return cadet ? [{ id: cadet.id, name: cadet.full_name }] : []; } });
+  document.querySelector('#placement-cadet').addEventListener('change', () => noteReview.refresh());
+  noteReview.refresh();
+  placementButton.onclick = async () => {
+    if (!noteReview.canSubmit()) return toast('Review and acknowledge any availability note before placing this cadet.');
     const detailId = document.querySelector('#placement-detail').value;
     const cadetId = document.querySelector('#placement-cadet').value;
     const cadet = eligibleCadets.find(item => item.id === cadetId);
     const detail = data.details.find(item => item.id === detailId);
-    const button = document.querySelector('#place-cadet'); if (document.querySelector('#placement-note-ack') && !document.querySelector('#placement-note-ack').hidden && !document.querySelector('#placement-note-read').checked) return toast('Read and acknowledge the availability note before placement.'); button.disabled = true; button.textContent = 'Placing…';
+    noteReview.setBusy(true); placementButton.textContent = 'Placing…';
     const { error: placementError } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadetId });
-    if (placementError) { button.disabled = false; button.textContent = 'Place cadet'; return toast(placementError.message); }
+    if (placementError) { placementButton.textContent = 'Place cadet'; noteReview.setBusy(false); return toast(placementError.message); }
     await sendAssignmentNotification(cadetId, detail, 'placed');
     close(); const { data: { session } } = await supabaseClient.auth.getSession(); await applySession(session); toast(`${cadet?.full_name || 'Cadet'} was placed on the detail.`);
   };
