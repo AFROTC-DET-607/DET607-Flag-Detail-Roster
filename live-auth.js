@@ -956,11 +956,30 @@ async function openSuperAdminPlacement() {
   if (!openDetails.length) return toast('There are no unfilled positions in the published schedule.');
   const { data: cadets, error } = await supabaseClient.from('profiles').select('id,full_name,cadet_type,active').eq('active', true).order('full_name');
   if (error) return toast(error.message);
-  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. The schedule is checked before saving.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${(cadets || []).map(cadet => `<option value="${cadet.id}">${cadet.full_name} (${cadet.cadet_type})</option>`).join('')}</select></div><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet">Place cadet</button></div>`);
+  const eligibleCadets = (cadets || []).filter(cadet => ['GMC', 'POC'].includes(cadet.cadet_type));
+  if (!eligibleCadets.length) return toast('No eligible GMC or POC accounts are available for manual placement.');
+  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. The schedule is checked before saving.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${eligibleCadets.map(cadet => `<option value="${cadet.id}">${cadet.full_name} (${cadet.cadet_type})</option>`).join('')}</select></div><p class="muted" id="placement-availability" role="status">Loading availability guidance…</p><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet">Place cadet</button></div>`);
+  const refreshPlacementAvailability = async () => {
+    const detail = openDetails.find(item => String(item.id) === document.querySelector('#placement-detail').value);
+    const cadet = eligibleCadets.find(item => item.id === document.querySelector('#placement-cadet').value);
+    const message = document.querySelector('#placement-availability');
+    message.className = 'muted';
+    message.textContent = 'Checking availability guidance…';
+    const { data: availability, error: availabilityError } = await supabaseClient.rpc('admin_get_month_availability', { target_month: `${detail.date.slice(0, 7)}-01` });
+    if (availabilityError) { message.textContent = `Availability could not be loaded: ${availabilityError.message}. Assignment is still available.`; return; }
+    const member = (availability || []).find(item => item.member_id === cadet.id);
+    if (!member || !Number(member.revision)) { message.textContent = 'No availability was submitted for this month. Availability guidance never blocks placement.'; return; }
+    const unavailable = (member.unavailable_dates || []).includes(detail.date);
+    message.className = unavailable ? 'muted availability-placement-warning' : 'muted';
+    message.textContent = `${unavailable ? 'Marked unavailable for this date.' : 'No conflict reported for this date.'}${member.note ? ` Note: ${member.note}` : ''} This is guidance only; you may still place this cadet.`;
+  };
+  document.querySelector('#placement-detail').addEventListener('change', refreshPlacementAvailability);
+  document.querySelector('#placement-cadet').addEventListener('change', refreshPlacementAvailability);
+  refreshPlacementAvailability();
   document.querySelector('#place-cadet').onclick = async () => {
     const detailId = document.querySelector('#placement-detail').value;
     const cadetId = document.querySelector('#placement-cadet').value;
-    const cadet = (cadets || []).find(item => item.id === cadetId);
+    const cadet = eligibleCadets.find(item => item.id === cadetId);
     const detail = data.details.find(item => item.id === detailId);
     const button = document.querySelector('#place-cadet'); button.disabled = true; button.textContent = 'Placing…';
     const { error: placementError } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadetId });
