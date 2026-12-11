@@ -958,30 +958,41 @@ async function openSuperAdminPlacement() {
   if (error) return toast(error.message);
   const eligibleCadets = (cadets || []).filter(cadet => ['GMC', 'POC'].includes(cadet.cadet_type));
   if (!eligibleCadets.length) return toast('No eligible GMC or POC accounts are available for manual placement.');
-  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. The schedule is checked before saving.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${eligibleCadets.map(cadet => `<option value="${cadet.id}">${cadet.full_name} (${cadet.cadet_type})</option>`).join('')}</select></div><p class="muted" id="placement-availability" role="status">Loading availability guidance…</p><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet">Place cadet</button></div>`);
+  modal(`<p class="eyebrow">SUPER ADMIN PLACEMENT</p><h2>Place cadet in an open position</h2><p>GMC cadets fill GMC slots; POCs fill POC lead slots. Review any availability note before assigning. Notes are guidance only and do not prevent placement.</p><div class="form-row"><label>Flag detail</label><select id="placement-detail">${openDetails.map(detail => `<option value="${detail.id}">${weekdayDetailDate(detail.date)} · ${detail.type} · ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Cadet</label><select id="placement-cadet">${eligibleCadets.map(cadet => `<option value="${cadet.id}">${escapeRosterText(cadet.full_name)} (${escapeRosterText(cadet.cadet_type)})</option>`).join('')}</select></div><div class="placement-availability" id="placement-availability" role="status" aria-live="polite">Loading availability note…</div><label class="placement-note-ack" id="placement-note-ack" hidden><input id="placement-note-read" type="checkbox"> I have read this member’s availability note and considered it before placement.</label><div class="modal-actions"><button class="secondary" onclick="close()">Cancel</button><button class="primary" id="place-cadet" disabled>Place cadet</button></div>`);
   const refreshPlacementAvailability = async () => {
-    const detail = openDetails.find(item => String(item.id) === document.querySelector('#placement-detail').value);
     const cadet = eligibleCadets.find(item => item.id === document.querySelector('#placement-cadet').value);
     const message = document.querySelector('#placement-availability');
-    message.className = 'muted';
-    message.textContent = 'Checking availability guidance…';
-    const { data: availability, error: availabilityError } = await supabaseClient.rpc('admin_get_month_availability', { target_month: `${detail.date.slice(0, 7)}-01` });
-    if (availabilityError) { message.textContent = `Availability could not be loaded: ${availabilityError.message}. Assignment is still available.`; return; }
-    const member = (availability || []).find(item => item.member_id === cadet.id);
-    if (!member || !Number(member.revision)) { message.textContent = 'No availability was submitted for this month. Availability guidance never blocks placement.'; return; }
-    const unavailable = (member.unavailable_dates || []).includes(detail.date);
-    message.className = unavailable ? 'muted availability-placement-warning' : 'muted';
-    message.textContent = `${unavailable ? 'Marked unavailable for this date.' : 'No conflict reported for this date.'}${member.note ? ` Note: ${member.note}` : ''} This is guidance only; you may still place this cadet.`;
+    const acknowledgement = document.querySelector('#placement-note-ack');
+    const acknowledgementInput = document.querySelector('#placement-note-read');
+    const placeButton = document.querySelector('#place-cadet');
+    message.className = 'placement-availability';
+    message.textContent = 'Checking availability note…';
+    acknowledgement.hidden = true;
+    acknowledgementInput.checked = false;
+    placeButton.disabled = true;
+    const { data: availability, error: availabilityError } = await supabaseClient.rpc('admin_get_all_member_availability');
+    if (availabilityError) { message.classList.add('error'); message.textContent = `Availability note could not be checked: ${availabilityError.message}. Refresh or try again before placing this cadet.`; return; }
+    const memberRecords = (availability || []).filter(item => item.member_id === cadet.id)
+      .sort((a, b) => String(b.month_start).localeCompare(String(a.month_start)) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    const latest = memberRecords[0];
+    const note = latest?.note?.trim();
+    if (!note) { message.textContent = 'No availability note is on file. This guidance does not restrict placement.'; placeButton.disabled = false; return; }
+    const submittedMonth = latest.month_start ? new Date(`${latest.month_start}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'an earlier month';
+    message.classList.add('has-note');
+    message.innerHTML = `<strong>Read before placing · note submitted ${escapeRosterText(submittedMonth)}</strong><p>${escapeRosterText(note)}</p><small>Availability is guidance only. You may still place this cadet after reviewing the note.</small>`;
+    acknowledgement.hidden = false;
+    placeButton.disabled = true;
   };
   document.querySelector('#placement-detail').addEventListener('change', refreshPlacementAvailability);
   document.querySelector('#placement-cadet').addEventListener('change', refreshPlacementAvailability);
+  document.querySelector('#placement-note-read').addEventListener('change', event => { document.querySelector('#place-cadet').disabled = !event.target.checked; });
   refreshPlacementAvailability();
   document.querySelector('#place-cadet').onclick = async () => {
     const detailId = document.querySelector('#placement-detail').value;
     const cadetId = document.querySelector('#placement-cadet').value;
     const cadet = eligibleCadets.find(item => item.id === cadetId);
     const detail = data.details.find(item => item.id === detailId);
-    const button = document.querySelector('#place-cadet'); button.disabled = true; button.textContent = 'Placing…';
+    const button = document.querySelector('#place-cadet'); if (document.querySelector('#placement-note-ack') && !document.querySelector('#placement-note-ack').hidden && !document.querySelector('#placement-note-read').checked) return toast('Read and acknowledge the availability note before placement.'); button.disabled = true; button.textContent = 'Placing…';
     const { error: placementError } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadetId });
     if (placementError) { button.disabled = false; button.textContent = 'Place cadet'; return toast(placementError.message); }
     await sendAssignmentNotification(cadetId, detail, 'placed');
