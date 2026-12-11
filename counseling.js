@@ -384,6 +384,8 @@
 
   document.addEventListener('det607:profile', event => {
     state.profile = event.detail.profile;
+    const semesterPanel = $("#counseling-semester-admin");
+    if (semesterPanel) semesterPanel.hidden = !isSuperAdmin();
     $('#new-case').onclick = newCaseForm;
     $('#generate-no-show-case').onclick = noShowCounselingForm;
     $('#create-counseling-semester').onclick = createSemesterForm;
