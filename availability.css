@@ -18,4 +18,15 @@
 .placement-note-ack{display:flex;align-items:flex-start;gap:8px;margin-top:10px;color:var(--ink);font-size:12px;line-height:1.4}
 .placement-note-ack input{margin-top:2px;accent-color:var(--blue)}
 .modal-actions #place-cadet:disabled{opacity:.55;cursor:not-allowed}
+.assignment-notes-filters{display:grid;grid-template-columns:minmax(220px,1fr) minmax(170px,.35fr);gap:10px;margin-bottom:16px}
+.assignment-notes-filters input,.assignment-notes-filters select{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:13px Manrope}
+.assignment-notes-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.assignment-note-card{min-width:0;padding:16px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 6px rgba(16,42,67,.025)}
+.assignment-note-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.assignment-note-heading h3{margin:0;font-size:14px}
+.assignment-note-heading p,.assignment-note-card>small{display:block;margin-top:4px;color:var(--muted);font-size:11px}
+.assignment-note-card .tag{flex:0 0 auto}
+.assignment-note-text{margin:13px 0!important;padding:11px 12px;border-left:3px solid var(--gold);border-radius:4px;background:#fff8e7;color:var(--ink)!important;font-size:13px!important;line-height:1.55!important;white-space:pre-wrap;overflow-wrap:anywhere}
+.assignment-note-guidance{margin-top:10px!important;color:var(--muted)!important;font-size:11px!important}
+@media(max-width:720px){.assignment-notes-filters,.assignment-notes-list{grid-template-columns:1fr}.assignment-note-heading{flex-wrap:wrap}}
 @media(max-width:720px){.availability-summary-card,.availability-admin{padding:14px}.availability-toolbar{align-items:flex-start;flex-direction:column}.availability-month{width:100%}.availability-month input{flex:1}.availability-person{grid-template-columns:1fr auto}.availability-person-dates{grid-column:1/-1;grid-row:2}.availability-dialog-card{padding:22px 18px}.availability-entry-controls{grid-template-columns:1fr 1fr}.availability-entry-controls .secondary{grid-column:1/-1}.availability-dialog-footer{align-items:flex-start;flex-direction:column}.availability-dialog-footer>div{width:100%;justify-content:flex-end}.availability-summary-footer .primary{width:100%}}
