@@ -322,12 +322,14 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
     const semester = state.semesters.find(value => value.id === item.semester_id);
     const isVerbalWarning = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW';
-    const currentGuidance = isVerbalWarning && !item.drafted_text?.includes('Accountability Rule:')
-      ? `<details${item.signed_at ? '' : ' open'}><summary>Current Stage 1 counseling guidance</summary><div class="counseling-template">${escapeHtml(currentStageOneGuidance)}</div></details>`
-      : '';
-    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p><div class="counseling-template">${escapeHtml(item.drafted_text || '')}</div>` : '';
-    const extraFields = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW' && item.drafted_text ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
-    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${currentGuidance}${extraFields}`;
+    let notice = item.drafted_text || '';
+    if (isVerbalWarning && !item.signed_at) {
+      const heading = notice.split(/(?:^|\n)1\. Summary of Counseling:/, 1)[0].trimEnd();
+      notice = [heading, currentStageOneGuidance].filter(Boolean).join('\n\n');
+    }
+    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p><div class="counseling-template">${escapeHtml(notice)}</div>` : '';
+    const extraFields = isVerbalWarning && notice ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
+    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${extraFields}`;
     if (canSign) {
       openModal(`${details}<div class="form-row"><label>Your explanation (optional)</label><textarea id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> My signature acknowledges receipt of this notice.</label></div><div class="modal-actions"><button class="primary" id="sign-counseling">Sign and submit</button></div>`);
       $('#sign-counseling').onclick = () => signCase(item.id);
