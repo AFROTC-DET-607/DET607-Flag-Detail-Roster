@@ -270,3 +270,20 @@
   background: white;
 }
 #modal .notice-toolbar button { min-height: 44px; }
+
+/* Keep dialogs above the sticky mobile navigation. */
+#modal.modal-backdrop { z-index: 60; }
+@media (max-width: 760px), (max-height: 500px) {
+  #modal.show:has(.notice-toolbar) {
+    --notice-top: calc(env(safe-area-inset-top, 0px) + 28px);
+    --notice-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    box-sizing: border-box;
+    height: 100dvh;
+    padding-top: var(--notice-top);
+    padding-bottom: var(--notice-bottom);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #modal .modal:has(.notice-toolbar) {
+    max-height: calc(100dvh - var(--notice-top) - var(--notice-bottom));
+  }
+}
