@@ -830,6 +830,7 @@ document.querySelector('#important-information-toggle')?.addEventListener('click
   toggle.querySelector('b').textContent = opening ? 'Hide details ▴' : 'View details ▾';
 });
 profileMenu?.addEventListener('click', () => {
+  if (!profilePopover) return;
   const opening = profilePopover.hidden;
   profilePopover.hidden = !opening;
   profileMenu.setAttribute('aria-expanded', String(opening));
@@ -837,6 +838,7 @@ profileMenu?.addEventListener('click', () => {
 function openOwnProfile() {
   const profile = window.det607CurrentProfile;
   if (!profile) return toast('Your profile is still loading. Try again in a moment.');
+  if (!profileMenu || !profilePopover) return toast('Profile controls are unavailable. Refresh the portal and try again.');
   const levels = [100, 150, 200, 250, 300, 400, 500, 600];
   const flights = ['Alpha Flight', 'Bravo Flight', 'Charlie Flight', 'Delta Flight', 'Echo Flight', 'Foxtrot Flight', 'Golf Flight', 'POC Flight'];
   const schools = [['FSU', 'FSU — Fayetteville State University'], ['UNCP', 'UNCP — University of North Carolina at Pembroke'], ['MU', 'MU — Methodist University'], ['FTCC', 'FTCC — Fayetteville Technical Community College'], ['CU', 'CU — Campbell University'], ['OTHER', 'Other']];
@@ -871,8 +873,8 @@ manageProfileButton?.addEventListener('click', openOwnProfile);
 signOutButton?.addEventListener('click', async () => {
   signOutButton.disabled = true;
   await supabaseClient.auth.signOut();
-  profilePopover.hidden = true;
-  profileMenu.setAttribute('aria-expanded', 'false');
+  if (profilePopover) profilePopover.hidden = true;
+  profileMenu?.setAttribute('aria-expanded', 'false');
   authStatus('You have been signed out.', 'success');
   signOutButton.disabled = false;
 });

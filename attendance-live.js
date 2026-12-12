@@ -83,5 +83,11 @@
       }
     };
   }
-  document.addEventListener('det607:profile', event => { profile = event.detail.profile; $('#record-attendance').hidden = true; window.renderAttendance = render; load(); });
+  document.addEventListener('det607:profile', event => {
+    profile = event.detail.profile;
+    const recordButton = $('#record-attendance');
+    if (recordButton) recordButton.hidden = true;
+    window.renderAttendance = render;
+    load();
+  });
 })();
