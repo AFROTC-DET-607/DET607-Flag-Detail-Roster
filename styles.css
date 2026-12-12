@@ -250,28 +250,23 @@
 @media(max-width:720px){.calendar>.cal-day,.calendar>.cal-day:nth-child(4n){border-right:0}}
  .section-actions{display:flex;align-items:center;gap:8px}.counseling-semester-panel{margin:0 0 18px;padding:16px}.semester-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.semester-controls label{font-weight:700;color:var(--navy)}.semester-controls select{min-width:min(420px,100%);padding:9px;border:1px solid var(--line);border-radius:5px;background:white}.counseling-template{white-space:pre-wrap;background:#f3f6f8;border-left:3px solid var(--blue);padding:12px;margin:12px 0;border-radius:4px;font-size:12px;line-height:1.55;color:var(--ink)}@media(max-width:720px){.section-actions{align-items:stretch;flex-direction:column}.semester-controls{align-items:stretch;flex-direction:column}.semester-controls select{min-width:0;width:100%}}
 
-/* Keep the dismissal control visible while a counseling notice scrolls. */
-#modal .modal:has(.counseling-template),
-#modal .modal:has(#cadet-acknowledge) {
+/* The notice header stays inside the dialog on narrow and short screens. */
+#modal .modal:has(.notice-toolbar) {
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
-  overflow: hidden;
-  padding-top: .5rem;
-}
-#modal .modal:has(.counseling-template) > #close-modal,
-#modal .modal:has(#cadet-acknowledge) > #close-modal {
-  position: static;
-  align-self: flex-end;
-  flex: none;
-  min-width: 44px;
-  min-height: 44px;
-}
-#modal .modal:has(.counseling-template) > #modal-content,
-#modal .modal:has(#cadet-acknowledge) > #modal-content {
-  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-top: 0;
 }
+#modal .modal:has(.notice-toolbar) > #close-modal { display: none; }
+#modal .notice-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: .5rem 0;
+  background: white;
+}
+#modal .notice-toolbar button { min-height: 44px; }
