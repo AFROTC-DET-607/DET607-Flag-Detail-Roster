@@ -71,14 +71,25 @@
   async function loadSemesters() {
     if (!window.det607Supabase || !state.profile) return;
     const { data, error } = await window.det607Supabase.rpc('get_counseling_semesters');
-    if (error) {
-      const select = $('#active-counseling-semester');
-      if (select) select.innerHTML = '<option value="">Could not load semesters</option>';
-      const summary = $('#active-semester-summary');
-      if (summary) summary.textContent = 'Semester list unavailable. Refresh and retry.';
-      throw error;
+    let semesters = data || [];
+    if (error || !semesters.length) {
+      // Keep the selector resilient if the RPC cache or deployment is behind.
+      // This table contains only semester labels and date ranges; RLS limits
+      // direct reads to authenticated accounts.
+      const fallback = await window.det607Supabase
+        .from('counseling_semesters')
+        .select('id,label,start_date,end_date,active')
+        .order('start_date', { ascending: false });
+      if (fallback.error) {
+        const select = $('#active-counseling-semester');
+        if (select) select.innerHTML = '<option value="">Could not load semesters</option>';
+        const summary = $('#active-semester-summary');
+        if (summary) summary.textContent = 'Semester list unavailable. Refresh and retry.';
+        throw error || fallback.error;
+      }
+      if (fallback.data?.length) semesters = fallback.data;
     }
-    state.semesters = data || [];
+    state.semesters = semesters;
     state.activeSemester = state.semesters.find(item => item.active) || null;
     const panel = $('#counseling-semester-admin');
     if (panel) panel.hidden = !isSuperAdmin();
