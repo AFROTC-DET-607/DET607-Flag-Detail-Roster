@@ -70,9 +70,14 @@
 
   async function loadSemesters() {
     if (!window.det607Supabase || !state.profile) return;
-    const { data, error } = await window.det607Supabase.from('counseling_semesters')
-      .select('id,label,start_date,end_date,active').order('start_date', { ascending: false });
-    if (error) throw error;
+    const { data, error } = await window.det607Supabase.rpc('get_counseling_semesters');
+    if (error) {
+      const select = $('#active-counseling-semester');
+      if (select) select.innerHTML = '<option value="">Could not load semesters</option>';
+      const summary = $('#active-semester-summary');
+      if (summary) summary.textContent = 'Semester list unavailable. Refresh and retry.';
+      throw error;
+    }
     state.semesters = data || [];
     state.activeSemester = state.semesters.find(item => item.active) || null;
     const panel = $('#counseling-semester-admin');
