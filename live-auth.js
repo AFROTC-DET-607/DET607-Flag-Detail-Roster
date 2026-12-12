@@ -738,7 +738,19 @@ async function applySession(session) {
     authStatus('This account is not yet on the active DET 607 roster. Ask the roster administrator to create or activate it.', 'error');
     return;
   }
-  if (!profile.onboarding_complete && isInviteOnboarding()) return showOnboarding(profile, session.user?.email || '', session);
+  // The legacy get_my_profile RPC omits onboarding_complete.
+  const membership = await supabaseClient.from('profiles').select('onboarding_complete')
+    .eq('id', session.user.id).single();
+  if (membership.error) return authStatus('Could not check invitation status. Refresh to retry.', 'error');
+  if (!membership.data.onboarding_complete) {
+    const detailsComplete = Boolean(profile.class_level && profile.phone?.trim() && profile.school_code
+      && (profile.school_code !== 'OTHER' || profile.other_school_name?.trim()));
+    if (!detailsComplete) return showOnboarding(profile, session.user.email || '', session);
+    // Repair a returning member whose details were saved before setup finished.
+    const completion = await supabaseClient.rpc('complete_my_onboarding');
+    if (completion.error) return authStatus(completion.error.message, 'error');
+  }
+  sessionStorage.removeItem(inviteOnboardingKey);
   try { await loadLiveRoster(profile, session.user?.email); authScreen.hidden = true; appShell.hidden = false; }
   catch (loadError) {
     // Keep a validly authenticated member out of the sign-in loop when an
