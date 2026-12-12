@@ -3,6 +3,20 @@
   const state = { profile: null, cases: [], assignments: [], semesters: [], activeSemester: null, loading: false };
   const $ = selector => document.querySelector(selector);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
+  const currentStageOneGuidance = `1. Summary of Counseling:
+This notice records verbal counseling regarding failure to report for assigned flag detail. Respect for the U.S. flag and honoring your commitments are foundational expectations in Air Force ROTC. Showing up on time to a scheduled flag detail is a simple, straightforward task—yet it directly reflects the time management, self-discipline, and accountability required of a future Air Force officer. When a cadet misses a detail without arranging a replacement in advance, it places an unfair burden on fellow cadets.
+
+2. Corrective Action & Expectations:
+a. Review the monthly flag detail schedule as soon as it is published and manage your calendar effectively. Request qualified coverage or a swap at least 24 hours before the detail or find a replacement.
+
+b. If an unavoidable conflict arises in the future, you are required to find a qualified replacement and notify the Flag Detail POC at least 24 hours in advance.
+
+3. Consequences of Further Infractions:
+a. A second unexcused absence this semester will result in a formal written counseling routed through Wing Leadership.
+
+b. A second unexcused absence also requires an in-person meeting with the Flag Detail POC or Chief of Staff and results in priority manual assignment on next month's schedule.
+
+Accountability Rule: Submitting a swap or coverage request does not relieve you of duty. You remain personally responsible for the shift and must secure your own replacement until another cadet officially accepts and fills the slot.`;
   const isStaff = () => {
     const profile = state.profile;
     return profile && (profile.cadet_type === 'POC' || ['ADMIN', 'SUPER_ADMIN'].includes(profile.admin_level));
@@ -156,7 +170,7 @@
     list.innerHTML = state.cases.map(item => {
       const assignment = assignmentFor(item.assignment_id);
       const tags = [item.reason, item.cadet_dispute ? 'Disputed' : '', item.signed_at ? 'Cadet signed' : ''].filter(Boolean);
-      return `<article class="case-card"><div class="date-pill">CASE<small>${escapeHtml(formatStatus(item.status))}</small></div><div class="card-main"><h3>${escapeHtml(cadetName(item))} · ${escapeHtml(assignmentLabel(assignment))}</h3><p>${escapeHtml(item.facts)}</p><div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div></div><div class="card-actions"><button class="secondary" data-live-case="${item.id}">Open</button></div></article>`;
+      return `<article class="case-card"><div class="date-pill">CASE<small>${escapeHtml(formatStatus(item.status))}</small></div><div class="card-main"><h3>${escapeHtml(cadetName(item))} · ${escapeHtml(assignmentLabel(assignment))}</h3><p>${item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW' ? 'Open to read the Stage 1 verbal counseling notice.' : escapeHtml(item.facts)}</p><div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div></div><div class="card-actions"><button class="secondary" data-live-case="${item.id}">Open</button></div></article>`;
     }).join('');
     list.querySelectorAll('[data-live-case]').forEach(button => button.addEventListener('click', () => openCase(button.dataset.liveCase)));
   }
@@ -307,14 +321,18 @@
       && (canReview() || item.initiated_by === state.profile.id);
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
     const semester = state.semesters.find(value => value.id === item.semester_id);
+    const isVerbalWarning = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW';
+    const currentGuidance = isVerbalWarning && !item.drafted_text?.includes('Accountability Rule:')
+      ? `<details${item.signed_at ? '' : ' open'}><summary>Current Stage 1 counseling guidance</summary><div class="counseling-template">${escapeHtml(currentStageOneGuidance)}</div></details>`
+      : '';
     const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p><div class="counseling-template">${escapeHtml(item.drafted_text || '')}</div>` : '';
     const extraFields = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW' && item.drafted_text ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
-    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${extraFields}`;
+    const details = `<p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${currentGuidance}${extraFields}`;
     if (canSign) {
-      openModal(`${details}<div class="form-row"><label>Your explanation (optional)</label><textarea id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label>Your response</label><label><input name="counseling-response" type="radio" value="ACCEPTED" checked> I accept this counseling record.</label><label><input name="counseling-response" type="radio" value="DISPUTED"> I dispute this counseling record.</label></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> My signature acknowledges receipt of this notice, not agreement with it.</label></div><div class="form-row"><label>Type your full name</label><input id="cadet-signed-name" placeholder="Your full name"></div><div class="modal-actions"><button class="primary" id="sign-counseling">Sign and submit</button></div>`);
+      openModal(`${details}<div class="form-row"><label>Your explanation (optional)</label><textarea id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> My signature acknowledges receipt of this notice.</label></div><div class="modal-actions"><button class="primary" id="sign-counseling">Sign and submit</button></div>`);
       $('#sign-counseling').onclick = () => signCase(item.id);
     } else if (review) {
-      openModal(`${details}<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation || 'None submitted')}</p><p><strong>Response:</strong><br>${escapeHtml(item.cadet_dispute ? 'Disputed' : 'Accepted')}</p><div class="form-row"><label>Supervisor remarks</label><textarea id="supervisor-remarks" placeholder="Outcome or follow-up."></textarea></div><div class="modal-actions">${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}<button class="secondary" id="void-counseling">Void record</button><button class="primary" id="complete-counseling">Complete review</button></div>`);
+      openModal(`${details}<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation || 'None submitted')}</p><p><strong>Response:</strong><br>${escapeHtml(item.cadet_dispute ? 'Disputed' : 'Receipt acknowledged')}</p><div class="form-row"><label>Supervisor remarks</label><textarea id="supervisor-remarks" placeholder="Outcome or follow-up."></textarea></div><div class="modal-actions">${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}<button class="secondary" id="void-counseling">Void record</button><button class="primary" id="complete-counseling">Complete review</button></div>`);
       $('#complete-counseling').onclick = () => reviewCase(item.id, 'COMPLETED');
       $('#void-counseling').onclick = () => reviewCase(item.id, 'VOIDED');
       const waive = $('#waive-no-show');
@@ -399,11 +417,11 @@
 
   async function signCase(id) {
     const explanation = $('#cadet-explanation').value.trim();
-    const response = document.querySelector('input[name="counseling-response"]:checked')?.value || 'ACCEPTED';
-    const typedName = $('#cadet-signed-name').value.trim();
-    if (!$('#cadet-acknowledge').checked || !typedName) return showToast('Receipt acknowledgment and typed name are required.');
-    const dispute = response === 'DISPUTED' ? 'Cadet disputes this counseling record.' : null;
-    const { error } = await window.det607Supabase.rpc('sign_my_counseling', { case_id: id, explanation, dispute, typed_name: typedName });
+
+    if (!$('#cadet-acknowledge').checked) return showToast('Acknowledge receipt before signing.');
+    const typedName = state.profile?.full_name?.trim();
+    if (!typedName) return showToast('Add your name to your profile before signing.');
+    const { error } = await window.det607Supabase.rpc('sign_my_counseling', { case_id: id, explanation, dispute: null, typed_name: typedName });
     if (error) return showToast(error.message);
     closeModal(); showToast('Counseling acknowledgment submitted for supervisor review.'); await loadCases();
   }
