@@ -13,7 +13,7 @@ const context = {
     assert.equal(name,'get_counseling_semesters');
     return {data:records};
   }}},
-  document:{getElementById:el,dispatchEvent:()=>changes++},
+  document:{querySelectorAll:()=>[],getElementById:el,dispatchEvent:()=>changes++},
   Option:class {}, CustomEvent:class {}, resetOverview(){},toast(){},selectScheduleMonth(key){month=key;}
 };
 vm.runInNewContext(app.slice(app.indexOf('function overviewMonth'),app.indexOf('function overviewClock'))+source('period'),context);
@@ -21,6 +21,9 @@ const p=context.window.det607Period;
 (async()=>{
   const profile={id:'member'};
   await p.load(profile);
+  assert.equal(context.portalDate('2026-12-14','year'),'Mon, Dec 14, 2026');
+  assert.equal(context.portalDate('2027-03-14','weekday'),'Sun');
+  assert.equal(context.portalDate('2028-02-29','weekday'),'Tue');
   assert.equal(month,'2026-12');
   assert.equal(el('report-to').value,'2026-12-31');
   assert.equal(el('next-month').disabled,true);

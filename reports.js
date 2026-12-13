@@ -26,15 +26,15 @@
   Object.assign(reportLabels,{staffing:'Detail staffing',exceptions:'Blocks and attention notes',followUp:'Attendance follow-up',noShows:'No-shows and waivers'});
   for(const key of ['assignments','attendance','requests','openPositions'])columns[key].push('Semester');
   columns.inviteStatus.push('Missing fields');
-  columns.counseling=['Date','Semester','Detail','Member','Classification','Stage','Kind','Case status','Waived','Sent at','Signed at','Initiated by','Opened at','Closed at','Reviewed by'];
-  columns.noShows=['Date','Semester','Detail','Member','Classification','Stage','Case status','Signed at','Waived','Waived by','Waived at'];
+  columns.counseling=['Date','Day','Semester','Detail','Member','Classification','Stage','Kind','Case status','Waived','Sent at','Signed at','Initiated by','Opened at','Closed at','Reviewed by'];
+  columns.noShows=['Date','Day','Semester','Detail','Member','Classification','Stage','Case status','Signed at','Waived','Waived by','Waived at'];
   columns.staffing=[...columns.openPositions,'Positions filled','Upcoming vacancies','Blocked reason'];
   columns.exceptions=columns.staffing;
   columns.followUp=columns.attendance;
   const stamp = value => {
     if (!value) return '';
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
-    return parts.year+'-'+parts.month+'-'+parts.day+' '+parts.hour+parts.minute;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
+    return parts.year+'-'+parts.month+'-'+parts.day+' '+parts.weekday+' '+parts.hour+parts.minute;
   };
   function selectOptions(){
     const from=$('#report-from').value,to=$('#report-to').value;
@@ -130,7 +130,7 @@
     add('workload',members.map(p=>{
       const shifts=byMember.get(p.id)||[];
       return {...identity(p),'GMC shifts':shifts.filter(a=>a.position==='CADET').length,'POC lead shifts':shifts.filter(a=>a.position==='POC_LEAD').length,
-        'Total shifts':shifts.length,'Details in range':shifts.map(a=>byDetail.get(a.detail_id)).map(d=>d.detail_date+' '+d.detail_type).sort().join('; ')};
+        'Total shifts':shifts.length,'Details in range':shifts.map(a=>byDetail.get(a.detail_id)).sort((a,b)=>a.detail_date.localeCompare(b.detail_date)||a.ceremony_time.localeCompare(b.ceremony_time)).map(d=>labelDate(d.detail_date)+' '+d.detail_type).join('; ')};
     }));
     const staffing=details.map(d=>{
       const team=staff.get(d.id)||[];
@@ -173,7 +173,7 @@
       if(!allowed(p)||!stageMatches(c)||(!d && (linked||c.attendance_id||filters.detail)))continue;
       const date=d?.detail_date||stamp(c.created_at).slice(0,10);
       if(date<filters.from||date>filters.to)continue;
-      caseRows.push({...identity(p),Date:date,Detail:d?.detail_type||'Unlinked',Semester:terms.get(c.semester_id)?.label||termFor(date),
+      caseRows.push({...identity(p),Date:date,Day:labelDate(date),Detail:d?.detail_type||'Unlinked',Semester:terms.get(c.semester_id)?.label||termFor(date),
         Stage:c.stage,Kind:c.counseling_kind,'Case status':c.status,'Signed at':stamp(c.signed_at),'Sent at':stamp(c.sent_at),
         'Initiated by':name(c.initiated_by),'Opened at':stamp(c.created_at),'Closed at':stamp(c.closed_at),'Reviewed by':name(c.reviewed_by),
         Waived:waiver.has(c.attendance_id)?'Yes':'No'});
@@ -197,9 +197,11 @@
   }
   function exportWorkbook(sheets,filters){
     if(!window.XLSX)throw new Error('Excel export is unavailable because the workbook library did not load. Reload the page and try again.');
-    const workbook=XLSX.utils.book_new(),meta=[['DET 607 · Flag Detail Management'],['Report period',filters.from,filters.to],['Classification',filters.classification||'All'],['Account filter',filters.account],['Attendance status filter',filters.attendance],['Request status filter',filters.request],['Detail',filters.detail||'All'],['Counseling stage',filters.stage||'All'],['Generated (Eastern)',stamp(new Date())],['Scope','Roster is current. Staffing counts all members. Guidance notes use submission month. Times are Eastern.'],['Privacy','Counseling export contains summary fields only; no facts or resolution text.']];
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(meta),'Report Info');
-    sheets.forEach(sheet=>{const table=[sheet.columns,...(sheet.rows.length?sheet.rows.map(row=>sheet.columns.map(column=>row[column]??'')):[sheet.columns.map((_,index)=>index===0?'No records match the selected filters.':'')])];const worksheet=XLSX.utils.aoa_to_sheet(table);worksheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(Math.max(0,sheet.columns.length-1))}${table.length}`};worksheet['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};worksheet['!cols']=sheet.columns.map(column=>({wch:Math.min(42,Math.max(14,column.length+2))}));XLSX.utils.book_append_sheet(workbook,worksheet,sheet.name.slice(0,31))});
+    const workbook=XLSX.utils.book_new(),meta=[['DET 607 · Flag Detail Management'],['Report period',labelDate(filters.from),labelDate(filters.to)],['Classification',filters.classification||'All'],['Account filter',filters.account],['Attendance status filter',filters.attendance],['Request status filter',filters.request],['Detail',filters.detail||'All'],['Counseling stage',filters.stage||'All'],['Generated (Eastern)',stamp(new Date())],['Scope','Roster is current. Staffing counts all members. Guidance notes use submission month. Times are Eastern.'],['Privacy','Counseling export contains summary fields only; no facts or resolution text.']];
+    const info=XLSX.utils.aoa_to_sheet(meta);
+    info['!cols']=[{wch:30},{wch:39},{wch:35}];
+    XLSX.utils.book_append_sheet(workbook,info,'Report Info');
+    sheets.forEach(sheet=>{const table=[sheet.columns,...(sheet.rows.length?sheet.rows.map(row=>sheet.columns.map(column=>row[column]??'')):[sheet.columns.map((_,index)=>index===0?'No records match the selected filters.':'')])];const worksheet=XLSX.utils.aoa_to_sheet(table);worksheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(Math.max(0,sheet.columns.length-1))}${table.length}`};worksheet['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};worksheet['!cols']=sheet.columns.map(column=>({wch:column==='Day'?34:column==='Details in range'?42:column.endsWith(' at')||['Check-in time','Invitation sent','Last updated'].includes(column)?24:Math.min(42,Math.max(14,column.length+2))}));XLSX.utils.book_append_sheet(workbook,worksheet,sheet.name.slice(0,31))});
     const file=`DET607_Reports_${filters.from}_to_${filters.to}.xlsx`;XLSX.writeFile(workbook,file);
   }
   let revision=0,timer;
@@ -228,7 +230,7 @@
           preview.append(row);
         }
         if(download)exportWorkbook(sheets,filters);
-        result.textContent=(download?'Workbook generated':'Counts updated')+' at '+overviewClock()+' ET for '+filters.from+' through '+filters.to+'.';
+        result.textContent=(download?'Workbook generated':'Counts updated')+' at '+overviewClock()+' ET for '+labelDate(filters.from)+' through '+labelDate(filters.to)+'.';
       }catch(error){
         if(token===revision)result.textContent=error.message;
       }finally{
@@ -239,6 +241,7 @@
   function setDates(start,end){
     $('#report-from').value=start;
     $('#report-to').value=end;
+    updateDateHints();
     refresh();
   }
   function enter(){

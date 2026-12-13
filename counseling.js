@@ -21,7 +21,7 @@
     VOIDED: 'Voided',
     DRAFT: 'Draft'
   })[value] || String(value || 'DRAFT').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
-  const assignmentLabel = assignment => assignment ? `${assignment.detail_date} · ${assignment.detail_type === 'REVEILLE' ? 'Reveille' : 'Retreat'}` : 'Assignment unavailable';
+  const assignmentLabel = assignment => assignment ? `${portalDate(assignment.detail_date,'year')} · ${assignment.detail_type === 'REVEILLE' ? 'Reveille' : 'Retreat'}` : 'Assignment unavailable';
   const assignmentFor = id => state.assignments.find(item => item.id === id);
   const cadetName = caseItem => assignmentFor(caseItem.assignment_id)?.profiles?.full_name || 'Cadet';
   const counselingEmail = caseItem => ({
@@ -87,12 +87,12 @@
     }
     if (select) {
       select.innerHTML = state.semesters.length
-        ? state.semesters.map(item => `<option value="${item.id}" ${item.active ? 'selected' : ''}>${escapeHtml(item.label)} · ${escapeHtml(item.start_date)} to ${escapeHtml(item.end_date)}${item.active ? ' (active)' : ''}</option>`).join('')
+        ? state.semesters.map(item => `<option value="${item.id}" ${item.active ? 'selected' : ''}>${escapeHtml(item.label)} · ${portalDate(item.start_date,'year')} to ${portalDate(item.end_date,'year')}${item.active ? ' (active)' : ''}</option>`).join('')
         : '<option value="">No semester configured</option>';
     }
     const summary = $('#active-semester-summary');
     if (summary) summary.textContent = state.activeSemester
-      ? `Active for DET 607 · ${state.activeSemester.label} · ${state.activeSemester.start_date} to ${state.activeSemester.end_date}`
+      ? `Active for DET 607 · ${state.activeSemester.label} · ${portalDate(state.activeSemester.start_date,'year')} to ${portalDate(state.activeSemester.end_date,'year')}`
       : 'Set up and activate a semester before generating progressive no-show counseling.';
   }
 
@@ -274,6 +274,7 @@
   function createSemesterForm() {
     if (!isSuperAdmin()) return;
     openModal(`<p class="eyebrow">SUPER ADMIN · WING CHIEF OF STAFF</p><h2>Add semester</h2><p>Save a future semester without changing the active one. Choose Activate semester on Overview when ready.</p><div class="form-row"><label>Semester name</label><input id="semester-label" placeholder="Spring 2027" maxlength="80"></div><div class="form-row"><label>Start date</label><input id="semester-start" type="date"></div><div class="form-row"><label>End date</label><input id="semester-end" type="date"></div><div class="modal-actions"><button class="secondary" id="cancel-semester">Cancel</button><button class="primary" id="save-semester">Create semester</button></div>`);
+    updateDateHints();
     $('#cancel-semester').onclick = closeModal;
     $('#save-semester').onclick = async () => {
       if (window.det607Period.failed) return showToast('Refresh semester settings before creating a semester.');
@@ -306,7 +307,7 @@
     if (!target) return showToast('Create a semester first.');
     const term = state.semesters.find(t => t.id === target);
     if (!term || term.active) return showToast('Choose a different semester to activate.');
-    if (!confirm(`Activate ${term.label} (${term.start_date} to ${term.end_date}) for all DET 607 members? This updates the default month and keeps existing schedules, attendance and counseling history.`)) return;
+    if (!confirm(`Activate ${term.label} (${portalDate(term.start_date,'year')} to ${portalDate(term.end_date,'year')}) for all DET 607 members? This updates the default month and keeps existing schedules, attendance and counseling history.`)) return;
     const { error } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: target });
     if (error) return showToast(error.message);
     try {

@@ -28,7 +28,7 @@ const client = {rpc:async (name,args)=>{
 const {state,generateNoShowCounseling,openCase}=require('node:vm').runInNewContext(
   src.slice(src.indexOf('  const state'),src.indexOf("  document.addEventListener('det607:profile'"))+
   '\nloadCases=async()=>{};sendSignatureEmail=async()=>calls.push("email");({state,generateNoShowCounseling,openCase})',
-  {calls,document:{querySelector:el},window:{det607Supabase:client,toast(){}},confirm:()=>true});
+  {calls,portalDate:()=> 'Tue, Dec 8, 2026',document:{querySelector:el},window:{det607Supabase:client,toast(){}},confirm:()=>true});
 const html=()=>el('#modal-content').innerHTML;
 (async()=>{
   state.assignments=[{id:'a',detail_date:'2026-12-08',detail_type:'RETREAT',profiles:{full_name:'Example'}}];

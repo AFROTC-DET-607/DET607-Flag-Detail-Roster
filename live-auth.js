@@ -289,7 +289,7 @@ function renderCalendar() {
     const iso = `${selectedMonth}-${String(day).padStart(2, '0')}`;
     const weekday = date.toLocaleDateString('en-US', { weekday: 'long' });
     if (!window.det607Period.inRange(iso)) {
-      cells.push(`<div class="cal-day past-day"><div class="cal-date">${day}</div><small>Outside date range</small></div>`);
+      cells.push(`<div class="cal-day past-day"><div class="cal-date"><span class="mobile-weekday">${weekday}</span><span>${day}</span></div><small>Outside date range</small></div>`);
       continue;
     }
     const details = monthDetails.filter(detail => detail.date === iso);
@@ -1123,6 +1123,7 @@ async function blockScheduleDate(initialDate = '') {
   const available = data.details.filter(detail => window.det607Period.inRange(detail.date) && !detail.blocked).map(detail => detail.date);
   const fallback = available.find(date => new Date(`${date}T12:00`) >= new Date(new Date().setHours(0,0,0,0))) || available[0] || `${selectedMonth}-${String(Math.min(1 + ((8 - new Date(`${firstDay}T12:00`).getDay()) % 7), lastDay)).padStart(2, '0')}`;
   modal(`<p class="eyebrow">SCHEDULE AVAILABILITY</p><h2>Block a date</h2><p>Choose a weekday in ${new Date(`${firstDay}T12:00`).toLocaleDateString('en-US',{month:'long',year:'numeric'})}. The reason will be displayed to cadets, and this date cannot be selected for a flag detail.</p><div class="form-row"><label>Date</label><input id="block-input" type="date" min="${firstDay}" max="${selectedMonth}-${String(lastDay).padStart(2, '0')}" value="${initialDate || fallback}"></div><div class="form-row"><label>Reason</label><input id="block-reason" placeholder="Holiday, closure, training event, or other reason" required></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-block-date">Confirm block</button></div>`);
+  updateDateHints();
   document.querySelector('#confirm-block-date').onclick = async () => {
     const date = document.querySelector('#block-input').value;
     const reason = document.querySelector('#block-reason').value.trim();

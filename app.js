@@ -15,7 +15,7 @@ const seed={details:[
  // Production starts empty; only the authenticated Supabase session can populate the roster.
 let data=window.det607Data={details:[],blocked:{},requests:[],attendance:[],cases:[]},month=new Date().getMonth(),year=new Date().getFullYear();
  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)], save=()=>{};
- const fmtDate=s=>new Date(s+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}), initials=n=>n? n.split(' ').filter(x=>!['Cadet','Capt.','2d','Lt.'].includes(x)).map(x=>x[0]).slice(-2).join(''):'+';
+ const fmtDate=s=>portalDate(s), initials=n=>n? n.split(' ').filter(x=>!['Cadet','Capt.','2d','Lt.'].includes(x)).map(x=>x[0]).slice(-2).join(''):'+';
  function openPositions(d) {
    const gmcs = new Set((d.cadetIds || d.cadets).filter(Boolean)).size;
    return Math.max(0, 3 - gmcs) + (d.pocId || d.poc ? 0 : 1);
@@ -24,7 +24,7 @@ let data=window.det607Data={details:[],blocked:{},requests:[],attendance:[],case
  function people(d){return [...d.cadets.map(n=>`<span class="tiny-avatar ${n?'':'empty'}">${initials(n)}</span>`),`<span class="tiny-avatar poc ${d.poc?'':'empty'}">${initials(d.poc)||'P'}</span>`].join('')}
  window.det607PortalToday=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));return `${parts.year}-${parts.month}-${parts.day}`};function dashboardDate(date){return new Date(`${date}T12:00`).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}
  function renderCalendar(){let days=['Mon','Tue','Wed','Thu','Fri'];let first=new Date(year,month,1),last=new Date(year,month+1,0);let cells=days.map(d=>`<div class="day-head">${d}</div>`).join('');for(let n=1;n<=last.getDate();n++){let date=new Date(year,month,n);if(date.getDay()===0||date.getDay()===6)continue;let iso=date.toISOString().slice(0,10),details=data.details.filter(d=>d.date===iso),block=data.blocked[iso];cells+=`<div class="cal-day ${iso==='2026-09-21'?'today':''} ${block?'blocked-day':''}"><div class="cal-date">${n}</div>${block?`<p class="blocked-note">${block}</p>`:details.map(d=>`<div class="mini-detail ${d.status==='ready'?'ready-card':''}" onclick="detailModal(${d.id})"><strong>${d.type} · ${d.time}</strong>${openPositions(d)?openPositions(d)+' open':'Ready'}</div>`).join('')||'<p class="blocked-note">No detail</p>'}</div>`}$('#calendar').innerHTML=cells;$('#month-title').textContent=new Date(year,month,1).toLocaleDateString('en-US',{month:'long',year:'numeric'});}
- function renderOpen(){let d=data.details.filter(x=>openPositions(x));$('#open-details').innerHTML=d.map(x=>`<article class="detail-card"><div class="date-pill">${fmtDate(x.date).split(' ')[1]}<small>${fmtDate(x.date).split(' ')[0]} · ${x.type}</small></div><div class="card-main"><h3>Report ${x.report} · Ceremony ${x.time}</h3><p>${x.cadets.filter(Boolean).length}/3 cadets · ${x.poc?'POC lead assigned':'POC lead needed'}</p><div class="tags">${x.cadets.filter(y=>!y).length?`<span class="tag warn">${x.cadets.filter(y=>!y).length} cadet position(s)</span>`:''}${!x.poc?'<span class="tag danger">1 POC lead position</span>':''}</div></div><div class="card-actions"><button class="secondary" onclick="detailModal(${x.id})">Details</button><button class="primary" onclick="signup(${x.id})">Self-assign</button></div></article>`).join('')||'<p class="muted">All details are fully staffed.</p>'}
+ function renderOpen(){let d=data.details.filter(x=>openPositions(x));$('#open-details').innerHTML=d.map(x=>`<article class="detail-card"><div class="date-pill">${fmtDate(x.date)}<small>${x.type}</small></div><div class="card-main"><h3>Report ${x.report} · Ceremony ${x.time}</h3><p>${x.cadets.filter(Boolean).length}/3 cadets · ${x.poc?'POC lead assigned':'POC lead needed'}</p><div class="tags">${x.cadets.filter(y=>!y).length?`<span class="tag warn">${x.cadets.filter(y=>!y).length} cadet position(s)</span>`:''}${!x.poc?'<span class="tag danger">1 POC lead position</span>':''}</div></div><div class="card-actions"><button class="secondary" onclick="detailModal(${x.id})">Details</button><button class="primary" onclick="signup(${x.id})">Self-assign</button></div></article>`).join('')||'<p class="muted">All details are fully staffed.</p>'}
  function renderAttendance(){ $('#attendance-list').innerHTML=data.attendance.map(a=>`<div class="attendance-item"><strong>${a.detail}</strong><span>${a.cadet}<br><small class="muted">${a.role}</small></span><span>${a.time==='—'?'Not recorded':'Clocked '+a.time}</span><span class="status ${a.status}">${a.status.replace('-',' ')}</span><button class="secondary" onclick="attendanceModal('${a.cadet}')">Update</button></div>`).join('')}
  function renderRequests(){ $('#request-list').innerHTML=data.requests.map(r=>`<article class="request-card"><div class="date-pill">${r.type}<small>${r.status}</small></div><div class="card-main"><h3>${r.cadet} · ${r.detail}</h3><p>“${r.reason}”</p><div class="tags"><span class="tag warn">Conflict check required</span></div></div><div class="card-actions"><button class="secondary" onclick="toast('Eligible cadets have been notified by email.')">Notify eligible</button><button class="primary" onclick="approveRequest(${r.id})">Approve coverage</button></div></article>`).join('')||'<p class="muted">No requests awaiting review.</p>'}
  function renderCases(){ $('#case-list').innerHTML=data.cases.map(c=>`<article class="case-card"><div class="date-pill">CASE ${c.id}<small>${c.status}</small></div><div class="card-main"><h3>${c.cadet} · ${c.detail}</h3><p>${c.facts}</p><div class="tags">${c.poc?'<span class="tag danger">POC escalation</span>':''}<span class="tag">Initiated by ${c.initiator}</span></div></div><div class="card-actions"><button class="secondary" onclick="caseModal(${c.id})">Review case</button></div></article>`).join('')||'<p class="muted">No open counseling cases.</p>'}
@@ -40,6 +40,31 @@ function overviewMonth(today) {
   return { start: today.slice(0,7) + '-01', end: new Date(Date.UTC(y, m, 0)).toISOString().slice(0,10) };
 }
 
+// Date-only labels stay on the scheduled day across time zones.
+function portalDate(value, style='short') {
+  if (!value) return '';
+  const date = new Date(value+'T12:00:00Z');
+  if (Number.isNaN(date.getTime())) return '';
+  const options = style==='weekday' ? {weekday:'short'} :
+    style==='month' ? {month:'short'} :
+    {weekday:'short',month:'short',day:'numeric',year:style==='year'?'numeric':undefined};
+  return date.toLocaleDateString('en-US',{...options,timeZone:'UTC'});
+}
+function updateDateHints() {
+  document.querySelectorAll('input[type="date"]').forEach(input=>{
+    const label=input.closest('label') || input.previousElementSibling;
+    if (!label || label.tagName!=='LABEL') return;
+    let hint=label.querySelector('.day-hint');
+    if (!hint) {
+      hint=document.createElement('span');
+      hint.className='day-hint';
+      const caption=document.createElement('span');
+      caption.append(label.firstChild,hint);
+      label.prepend(caption);
+    }
+    hint.textContent=input.value?' ('+portalDate(input.value,'weekday')+')':'';
+  });
+}
 function overviewClock() {
   return new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(':','');
 }
@@ -74,15 +99,19 @@ function overviewSummary(details, profile, range, today, clock, requests, cases)
 }
 
 let overviewRange;
+document.addEventListener('input',event=>{
+  if(event.target.type==='date') updateDateHints();
+});
 function resetOverview() {
   overviewRange = window.det607Period?.range || overviewMonth(window.det607PortalToday());
   $('#overview-start').value = overviewRange.start;
   $('#overview-end').value = overviewRange.end;
   $('#overview-end').setCustomValidity('');
+  updateDateHints();
   renderDashboard();
 }
 function overviewDialog(title, rows, action) {
-  modal(`<p class="eyebrow">OVERVIEW</p><h2>${title}</h2><p class="muted">${overviewRange.start} through ${overviewRange.end}</p>
+  modal(`<p class="eyebrow">OVERVIEW</p><h2>${title}</h2><p class="muted">${portalDate(overviewRange.start,'year')} through ${portalDate(overviewRange.end,'year')}</p>
     <div class="overview-list">${rows.map((row,i) => `<button class="secondary" type="button" data-overview-row="${i}">${escapeRosterText(row)}</button>`).join('') || '<p>No matching records.</p>'}</div>
     <div class="modal-actions"><button type="button" class="secondary" data-dismiss-portal-modal>Close</button></div>`);
   $$('#modal-content [data-overview-row]').forEach((button,i) => button.onclick = () => {
@@ -105,7 +134,7 @@ function renderDashboard() {
   $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && (!window.det607Period || window.det607Period.inRange(d.date)) && upcomingDetail(d,today,clock))
     .reduce((total,d) => total + openPositions(d),0);
   const showDetails = (title, list, vacanciesOnly = false) => overviewDialog(title, list.map(d =>
-    `${d.date} · ${d.type} · Report ${d.report} · Ceremony ${d.time} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
+    `${portalDate(d.date,'year')} · ${d.type} · Report ${d.report} · Ceremony ${d.time} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
   const showUpcoming = () => showDetails('Upcoming flag details (' + upcoming.length + ')', upcoming);
   const cards = $$('.metrics article');
   function card(index,label,value,caption,link,action) {
@@ -120,7 +149,7 @@ function renderDashboard() {
     a.onclick = event => { event.preventDefault(); action?.(); };
   }
   $('.notice strong').textContent = admin ? 'Organization flag-detail status' : 'Your flag-detail schedule';
-  $('.notice p').textContent = `${overviewRange.start} through ${overviewRange.end} · ${visible.length} ${admin ? 'published' : 'assigned'} details · ${personal.length} upcoming for you`;
+  $('.notice p').textContent = `${portalDate(overviewRange.start,'year')} through ${portalDate(overviewRange.end,'year')} · ${visible.length} ${admin ? 'published' : 'assigned'} details · ${personal.length} upcoming for you`;
   const notice = $('.notice button');
   notice.textContent = 'My upcoming details →';
   notice.onclick = () => showDetails('My upcoming details',personal);
@@ -132,8 +161,8 @@ function renderDashboard() {
     meter.style.width = pct + '%';
     card(0,'Organization coverage',capacity ? pct + '%' : '—',filled + ' of ' + capacity + ' positions filled','View published details',viewAll);
     card(2,'Upcoming details',upcoming.length,todayRows.length + ' scheduled today in range','View all upcoming',showUpcoming);
-    const actions = [...pending.map(r => ({label:r.detail_date+' · '+r.kind+' · '+r.requester_name, run:() => showView('requests')})),
-      ...reviews.map(c => ({label:c.date+' · Counseling · '+c.name, run:c.open}))];
+    const actions = [...pending.map(r => ({label:portalDate(r.detail_date,'year')+' · '+r.kind+' · '+r.requester_name, run:() => showView('requests')})),
+      ...reviews.map(c => ({label:portalDate(c.date,'year')+' · Counseling · '+c.name, run:c.open}))];
     const ready = Array.isArray(requests) && Array.isArray(cases);
     card(3,'Actions requiring review',ready ? actions.length : '—',ready ?
       pending.length + ' open request' + (pending.length === 1 ? '' : 's') + ' · ' + reviews.length + ' signed case' + (reviews.length === 1 ? '' : 's') + ' awaiting review' :
@@ -154,7 +183,7 @@ function renderDashboard() {
     '<p class="muted">'+(today < overviewRange.start || today > overviewRange.end ? 'Today is outside the selected dates.' : 'No details scheduled today.')+'</p>';
   $$('[data-today-row]').forEach((button,i)=>button.onclick=()=>window.detailModal(todayRows[i].id));
   $('#view-all-upcoming').onclick = showUpcoming;
-  $('#upcoming').innerHTML = upcoming.slice(0,4).map(d=>`<div class="timeline-item"><div class="date-box">${d.date.slice(-2)}<small>${fmtDate(d.date).split(' ')[0]}</small></div><div><strong>${d.type} · ${d.time}</strong><p>Report ${d.report} · ${openPositions(d)} positions open</p></div></div>`).join('') || '<p class="muted">No upcoming details in this range.</p>';
+  $('#upcoming').innerHTML = upcoming.slice(0,4).map(d=>`<div class="timeline-item"><div class="date-box">${portalDate(d.date,'weekday')}<small>${Number(d.date.slice(-2))} ${portalDate(d.date,'month')}</small></div><div><strong>${d.type} · ${d.time}</strong><p>Report ${d.report} · ${openPositions(d)} positions open</p></div></div>`).join('') || '<p class="muted">No upcoming details in this range.</p>';
 }
 window.det607RenderOrganizationDashboard = window.det607RefreshCadetDashboard = renderDashboard;
 const det607ShowView = showView;

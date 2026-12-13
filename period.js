@@ -19,7 +19,7 @@ const portalPeriod = (() => {
   let terms = [], active, viewed, key, bounds, owner, failed = false;
   let revision = 0;
   const inRange = date => !bounds || (date >= bounds.start && date <= bounds.end);
-  const label = date => new Date(date+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  const label = date => portalDate(date,'year');
   function showPage(id) {
     el('operations-period').hidden = !['dashboard','schedule','open','requests','attendance','reports'].includes(id);
   }
@@ -54,7 +54,7 @@ const portalPeriod = (() => {
     el('overview-start').value = range.start;
     el('overview-end').value = range.end;
     el('overview-end').setCustomValidity('');
-    if (!changed) return;
+    if (!changed) { updateDateHints(); return; }
     el('report-from').value = range.start;
     el('report-to').value = range.end;
     selectScheduleMonth(key);

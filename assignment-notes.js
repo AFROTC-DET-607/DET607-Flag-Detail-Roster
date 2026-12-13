@@ -21,7 +21,7 @@
     if (!value) return '';
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/New_York'
     }).format(date);
   };
