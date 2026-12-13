@@ -20,7 +20,7 @@ for(let n=1;n<=31;n++){
 }
 for(const row of details.slice(-7)) row.pocId='b';
 const summary = (profile,rows,dates=range) => overviewSummary(rows,profile,dates,today,'1200',
-  ['OPEN','APPROVED'].map(status=>({status,detail_date:today})),
+  [{status:'OPEN',detail_date:today},{status:'OPEN',detail_date:'2026-12-01'},{status:'APPROVED',detail_date:today},{status:'OPEN',detail_date:today,ceremony_time:'08:30'}],
   ['AWAITING_CADET_SIGNATURE','SIGNED_AWAITING_REVIEW','DISPUTED_AWAITING_REVIEW','COMPLETED'].map(status=>({status,date:today})));
 const result = summary(admin,[...details,details[0],{...details[1],id:'blocked',blocked:true},{...details[0],id:'outside',date:'2027-01-01'}]);
 assert.equal(result.visible.length,38);

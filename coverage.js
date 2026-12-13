@@ -63,8 +63,10 @@
     const [coverageResult, swapResult] = await Promise.all([window.det607Supabase.rpc('get_coverage_requests'), window.det607Supabase.rpc('get_swap_requests')]);
     if (state.profile !== profile) return;
     if (coverageResult.error || swapResult.error) { window.det607OverviewRequests = null; renderDashboard(); console.error('Requests could not load:', coverageResult.error?.message || swapResult.error?.message); return; }
-    state.requests = coverageResult.data || [];
-    state.swaps = swapResult.data || [];
+    const today = window.det607PortalToday(), clock = overviewClock();
+    const relevant = r => r.status !== 'OPEN' || currentRequest(r,today,clock);
+    state.requests = (coverageResult.data || []).filter(relevant);
+    state.swaps = (swapResult.data || []).filter(relevant);
     window.det607CoverageRequests = state.requests;
     const myId = state.profile?.id;
     window.det607OverviewRequests = [

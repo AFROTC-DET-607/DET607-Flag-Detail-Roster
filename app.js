@@ -47,6 +47,11 @@ function upcomingDetail(d,today,clock) {
   return d.date > today || (d.date === today && d.time.replace(':','') >= clock);
 }
 
+function currentRequest(r,today,clock) {
+  const time = String(r.ceremony_time || '23:59').slice(0,5).replace(':','');
+  return r.status === 'OPEN' && (r.detail_date > today || (r.detail_date === today && time >= clock));
+}
+
 function overviewSummary(details, profile, range, today, clock, requests, cases) {
   const admin = ['ADMIN','SUPER_ADMIN'].includes(String(profile.admin_level || profile.role || '').trim().toUpperCase().replace(/[\s-]+/g,'_'));
   const inside = date => date >= range.start && date <= range.end;
@@ -62,7 +67,7 @@ function overviewSummary(details, profile, range, today, clock, requests, cases)
   const open = vacancies.reduce((n,d) => n + slots(d),0);
   const capacity = all.length * 4;
   const filled = capacity - all.reduce((n,d) => n + openPositions(d),0);
-  const pending = requests.filter(r => inside(r.detail_date) && r.status === 'OPEN');
+  const pending = requests.filter(r => inside(r.detail_date) && currentRequest(r,today,clock));
   const reviews = cases.filter(c => inside(c.date) && ['SIGNED_AWAITING_REVIEW','DISPUTED_AWAITING_REVIEW'].includes(c.status));
   return {admin, visible, upcoming, personal: upcoming.filter(mine), todayRows: visible.filter(d => d.date === today),
     vacancies, open, slots, capacity, filled, pending, reviews};
@@ -108,6 +113,10 @@ function renderDashboard() {
   const cases = window.det607OverviewCases;
   const s = overviewSummary(data.details, profile, overviewRange, today, clock, requests || [], cases || []);
   const {admin, visible, upcoming, personal, todayRows, vacancies, open, capacity, filled, pending, reviews} = s;
+  // The sidebar always follows the schedule picker, independent of custom Overview dates.
+  const scheduleKey = typeof scheduleMonthValue === 'function' ? scheduleMonthValue() : today.slice(0,7);
+  $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && upcomingDetail(d,today,clock))
+    .reduce((total,d) => total + openPositions(d),0);
   const showDetails = (title, list, vacanciesOnly = false) => overviewDialog(title, list.map(d =>
     `${d.date} · ${d.type} · Report ${d.report} · Ceremony ${d.time} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
   const showUpcoming = () => showDetails('Upcoming flag details (' + upcoming.length + ')', upcoming);
@@ -140,7 +149,7 @@ function renderDashboard() {
       ...reviews.map(c => ({label:c.date+' · Counseling · '+c.name, run:c.open}))];
     const ready = Array.isArray(requests) && Array.isArray(cases);
     card(3,'Actions requiring review',ready ? actions.length : '—',ready ?
-      pending.length + ' open requests · ' + reviews.length + ' signed cases awaiting review' :
+      pending.length + ' open request' + (pending.length === 1 ? '' : 's') + ' · ' + reviews.length + ' signed case' + (reviews.length === 1 ? '' : 's') + ' awaiting review' :
       requests === null || cases === null ? 'Review data unavailable. Refresh to retry.' : 'Loading reviews…',
       'Review actions',ready && actions.length ? () => overviewDialog('Actions requiring review',actions.map(a=>a.label),i=>actions[i].run()) : null);
   } else {

@@ -176,18 +176,6 @@ async function sendAssignmentNotification(recipientId, detail, action = 'assigne
   await scheduleAssignmentReminders(recipientId, detail);
 }
 
-// The sidebar badge and dashboard metric must be based on the live roster,
-// not the original demo state. Count actual unfilled GMC and POC positions.
-function refreshOpenPositionIndicators() {
-  const selectedMonth = scheduleMonthValue();
-  const today = easternDateKey(), clock = overviewClock();
-  const activeDetails = (data?.details || []).filter(detail => detail.date.startsWith(selectedMonth) && !detail.blocked && upcomingDetail(detail,today,clock));
-  const openPositionsTotal = activeDetails.reduce((total, detail) => total + openPositions(detail), 0);
-  const openBadge = document.querySelector('#open-count');
-  if (openBadge) openBadge.textContent = openPositionsTotal;
-  renderDashboard();
-}
-
 function escapeRosterText(value) {
   return String(value || '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 }
@@ -365,7 +353,7 @@ function detailIsSelectedByProfile(detail, profile = window.det607CurrentProfile
 // It contains only active vacancies; the full assignment list belongs on Monthly Schedule.
 function renderOpen() {
   const board = document.querySelector('#open-details');
-  refreshOpenPositionIndicators();
+  renderDashboard();
   const selectedMonth = scheduleMonthValue();
   const monthLabel = new Date(`${selectedMonth}-01T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const publishedForMonth = data.details.filter(detail => detail.date.startsWith(selectedMonth));
@@ -1071,7 +1059,6 @@ window.det607RefreshSelectedMonth = () => {
   renderCalendar();
   renderOpen();
   syncScheduleMonthPicker();
-  refreshOpenPositionIndicators();
   window.det607RenderOrganizationDashboard?.();
 };
 
