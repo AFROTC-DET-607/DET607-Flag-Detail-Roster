@@ -1,7 +1,7 @@
 (()=>{
   const $=selector=>document.querySelector(selector);
-  const state={profile:null,loading:false};
-  const reportLabels={roster:'Roster & invitations',inviteStatus:'Invitation follow-up',noShift:'Members without a shift',assignments:'Assignment / sign-up register',workload:'Member workload totals',openPositions:'Open position report',attendance:'Attendance & check-in',requests:'Coverage & swap requests',counseling:'Counseling summary',notes:'Assignment guidance notes'};
+  const state={profile:null};
+  const reportLabels={roster:'Roster & invitations',inviteStatus:'Invitation follow-up',noShift:'Members without a shift',assignments:'Assignment and signup register',workload:'Member workload totals',openPositions:'Open position report',attendance:'Attendance & check-in',requests:'Coverage & swap requests',counseling:'Counseling summary',notes:'Assignment guidance notes'};
   const columns={
     roster:['Name','Classification','Access level','Account status','Invitation sent','Email','Phone','Class level','Flight','School'],
     inviteStatus:['Name','Classification','Email','Phone','Invitation sent','Account status'],
@@ -15,7 +15,7 @@
     notes:['Member','Classification','Month submitted','Assignment note','Last updated','Revision']
   };
   const dateOnly=value=>String(value||'').slice(0,10);
-  const timeOnly=value=>String(value||'').slice(0,5);
+  const timeOnly=value=>String(value||'').slice(0,5).replace(':','');
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const labelDate=value=>value?new Date(`${dateOnly(value)}T12:00:00`).toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'}):'';
   const isoToday=()=>window.det607PortalToday?.()||new Date().toISOString().slice(0,10);
@@ -23,74 +23,247 @@
   function isSuperAdmin(){return state.profile?.admin_level==='SUPER_ADMIN'}
   function showAccess(){const nav=$('#reports-nav'),view=$('#reports');if(nav)nav.hidden=!isSuperAdmin();if(!isSuperAdmin()&&view?.classList.contains('active-view'))window.showView?.('dashboard')}
   async function queryResult(query){const {data,error}=await query;if(error)throw error;return data||[]}
-  function selectOptions(){const from=$('#report-from')?.value,to=$('#report-to')?.value;if(!from||!to||from>to)throw new Error('Choose a valid start and end date.');return {from,to,start:`${from}T00:00:00`,end:`${to}T23:59:59.999`,classification:$('#report-classification').value,account:$('#report-account-status').value,attendance:$('#report-attendance-status').value,request:$('#report-request-status').value}}
-  async function loadData(filters){
-    const client=window.det607Supabase;if(!client)throw new Error('The secure roster connection is not ready. Sign in again and retry.');
-    const profilesPromise=queryResult(client.from('profiles').select('id,full_name,email,phone,active,onboarding_complete,invited_at,cadet_type,admin_level,class_level,flight_name,school_code,other_school_name').order('full_name'));
-    const schedulesPromise=queryResult(client.from('schedules').select('id,month,status,published_at'));
-    const [profiles,allSchedules]=await Promise.all([profilesPromise,schedulesPromise]);
-    const scheduleMap=new Map(allSchedules.map(item=>[item.id,item]));
-    const publishedIds=allSchedules.filter(item=>String(item.status).toUpperCase()==='PUBLISHED'&&String(item.month).slice(0,7)<=filters.to.slice(0,7)&&String(item.month).slice(0,7)>=filters.from.slice(0,7)).map(item=>item.id);
-    const details=publishedIds.length?await queryResult(client.from('details').select('id,schedule_id,detail_date,detail_type,report_time,ceremony_time,blocked,blocked_reason,attention_note').in('schedule_id',publishedIds).gte('detail_date',filters.from).lte('detail_date',filters.to).order('detail_date').order('ceremony_time')):[];
-    const detailMap=new Map(details.map(item=>[item.id,item]));
-    const detailIds=details.map(item=>item.id);
-    const assignments=detailIds.length?await queryResult(client.from('assignments').select('id,detail_id,cadet_id,position,source,assigned_by,assigned_at,removed_at').in('detail_id',detailIds)):[];
-    const assignmentIds=assignments.map(item=>item.id);
-    const [attendance,requests,cases,notes]=await Promise.all([
-      assignmentIds.length?queryResult(client.from('attendance').select('assignment_id,status,clocked_at,self_checked_in_at,confirmed_by,confirmed_at,note').in('assignment_id',assignmentIds)):Promise.resolve([]),
-      assignmentIds.length?queryResult(client.from('shift_requests').select('id,request_type,status,requester_id,source_assignment_id,accepted_by,reason,created_at,resolved_at,admin_note').in('source_assignment_id',assignmentIds)):Promise.resolve([]),
-      queryResult(client.from('counseling_cases').select('id,cadet_id,initiated_by,status,created_at,closed_at,reviewed_by').gte('created_at',filters.start).lte('created_at',filters.end).order('created_at')),
-      client.rpc('admin_get_all_member_availability').then(result=>{if(result.error)throw result.error;return result.data||[]})
+  Object.assign(reportLabels,{staffing:'Detail staffing',exceptions:'Blocks and attention notes',followUp:'Attendance follow-up',noShows:'No-shows and waivers'});
+  for(const key of ['assignments','attendance','requests','openPositions'])columns[key].push('Semester');
+  columns.inviteStatus.push('Missing fields');
+  columns.counseling=['Date','Semester','Detail','Member','Classification','Stage','Kind','Case status','Waived','Sent at','Signed at','Initiated by','Opened at','Closed at','Reviewed by'];
+  columns.noShows=['Date','Semester','Detail','Member','Classification','Stage','Case status','Signed at','Waived','Waived by','Waived at'];
+  columns.staffing=[...columns.openPositions,'Positions filled','Upcoming vacancies','Blocked reason'];
+  columns.exceptions=columns.staffing;
+  columns.followUp=columns.attendance;
+  const stamp = value => {
+    if (!value) return '';
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
+    return parts.year+'-'+parts.month+'-'+parts.day+' '+parts.hour+parts.minute;
+  };
+  function selectOptions(){
+    const from=$('#report-from').value,to=$('#report-to').value;
+    if (!from || !to || from>to) throw new Error('Choose a valid report date range.');
+    return {from,to,classification:$('#report-classification').value,account:$('#report-account-status').value,
+      attendance:$('#report-attendance-status').value,request:$('#report-request-status').value,
+      detail:$('#report-detail').value,stage:$('#report-stage').value};
+  }
+  async function loadData(filters,selected){
+    const client=window.det607Supabase;
+    const needs=(...keys)=>keys.some(k=>selected.includes(k));
+    async function read(table,fields,limit=q=>q) {
+      const rows=[];
+      for(let offset=0;;offset+=500){
+        const page=await queryResult(limit(client.from(table).select(fields)).order('id').range(offset,offset+499));
+        rows.push(...page);
+        if(page.length<500)return rows;
+      }
+    }
+    async function linked(table,fields,column,ids) {
+      const rows=[];
+      for(let i=0;i<ids.length;i+=80){
+        const chunk=ids.slice(i,i+80);
+        rows.push(...await read(table,fields,q=>q.in(column,chunk)));
+      }
+      return rows;
+    }
+    const needCases=needs('counseling','noShows');
+    const needSchedule=needCases||needs('noShift','assignments','workload','openPositions','attendance','requests','exceptions','staffing','followUp');
+    const [profiles,allSchedules,cases,notes]=await Promise.all([
+      read('profiles','id,full_name,email,phone,active,onboarding_complete,invited_at,cadet_type,admin_level,class_level,flight_name,school_code,other_school_name'),
+      needSchedule?read('schedules','id,month,status',q=>q.eq('status','PUBLISHED').gte('month',filters.from.slice(0,7)+'-01').lte('month',filters.to)):[],
+      needCases?read('counseling_cases','id,assignment_id,attendance_id,cadet_id,initiated_by,status,created_at,closed_at,reviewed_by,stage,semester_id,counseling_kind,signed_at,sent_at,no_show_count'):[],
+      needs('notes')?queryResult(client.rpc('admin_get_all_member_availability')):[]
     ]);
-    return {profiles,details,assignments,attendance,requests,cases,notes,scheduleMap};
+    profiles.sort((a,b)=>a.full_name.localeCompare(b.full_name));
+    const semesters=needSchedule?await queryResult(client.rpc('get_counseling_semesters')):[];
+    const scheduleIds=allSchedules.map(d=>d.id);
+    const details=scheduleIds.length?await read('details','id,schedule_id,detail_date,detail_type,report_time,ceremony_time,blocked,blocked_reason,attention_note',
+      q=>q.in('schedule_id',scheduleIds).gte('detail_date',filters.from).lte('detail_date',filters.to)):[];
+    details.sort((a,b)=>a.detail_date.localeCompare(b.detail_date)||a.ceremony_time.localeCompare(b.ceremony_time));
+    const assignments=await linked('assignments','id,detail_id,cadet_id,position,source,assigned_by,assigned_at,removed_at','detail_id',details.map(d=>d.id));
+    const ids=assignments.map(a=>a.id);
+    const [attendance,requests]=await Promise.all([
+      needs('attendance','followUp','noShows','counseling')?linked('attendance','id,assignment_id,status,clocked_at,self_checked_in_at,confirmed_by,confirmed_at,note','assignment_id',ids):[],
+      needs('requests')?linked('shift_requests','id,request_type,status,requester_id,source_assignment_id,accepted_by,reason,created_at,resolved_at,admin_note','source_assignment_id',ids):[]
+    ]);
+    const waivers=needCases?await linked('counseling_waivers','attendance_id,semester_id,granted_by,created_at','attendance_id',attendance.map(r=>r.id)):[];
+    return {profiles,details,assignments,attendance,requests,cases,notes,semesters,waivers};
   }
   function buildSheets(data,filters,selected){
-    const profileById=new Map(data.profiles.map(person=>[person.id,person]));
-    const assignmentById=new Map(data.assignments.map(item=>[item.id,item]));
-    const attendanceByAssignment=new Map(data.attendance.map(item=>[item.assignment_id,item]));
-    const detailById=new Map(data.details.map(item=>[item.id,item]));
-    const typeAllowed=person=>!filters.classification||person?.cadet_type===filters.classification;
-    const activeAllowed=person=>filters.account==='ALL'||(filters.account==='ACTIVE'?person.active:!person.active);
-    const activeAssignments=data.assignments.filter(item=>!item.removed_at&&profileById.has(item.cadet_id)&&!detailById.get(item.detail_id)?.blocked);
-    const assignmentsByCadet=new Map();for(const item of activeAssignments){assignmentsByCadet.set(item.cadet_id,(assignmentsByCadet.get(item.cadet_id)||[]).concat(item))}
+    const lookup=(rows,key='id')=>new Map(rows.map(r=>[r[key],r]));
+    const people=lookup(data.profiles), byAssignment=lookup(data.assignments);
+    const attendance=lookup(data.attendance,'assignment_id'), byAttendance=lookup(data.attendance);
+    const waiver=lookup(data.waivers,'attendance_id'), terms=lookup(data.semesters);
+    const termFor=date=>data.semesters.find(t=>date>=t.start_date && date<=t.end_date)?.label || 'Unassigned';
+    const name=id=>people.get(id)?.full_name || '';
+    const allowed=p=>p && (!filters.classification || p.cadet_type===filters.classification)
+      && (filters.account==='ALL'||(filters.account==='ACTIVE'?p.active:!p.active));
+    const members=data.profiles.filter(allowed);
+    const details=data.details.filter(d=>!filters.detail || d.detail_type===filters.detail);
+    const byDetail=lookup(details);
+    const active=data.assignments.filter(a=>!a.removed_at && byDetail.has(a.detail_id) && !byDetail.get(a.detail_id).blocked);
+    const mine=active.filter(a=>allowed(people.get(a.cadet_id)));
     const result=[];
-    const add=(key,rows)=>{if(selected.includes(key))result.push({name:reportLabels[key],key,rows,columns:columns[key]})};
-    add('roster',data.profiles.filter(typeAllowed).filter(activeAllowed).map(person=>({
-      'Name':person.full_name,'Classification':person.cadet_type,'Access level':person.admin_level==='SUPER_ADMIN'?'Super Admin':person.admin_level==='ADMIN'?'Admin':'User','Account status':!person.active?'Inactive':person.onboarding_complete?'Active · setup complete':'Pending invitation setup','Invitation sent':person.invited_at||'','Email':person.email,'Phone':person.phone||'','Class level':person.class_level||'','Flight':person.flight_name||'','School':person.school_code==='OTHER'?(person.other_school_name||'Other'):person.school_code||''
-    })));
-    add('inviteStatus',data.profiles.filter(person=>person.active&&person.onboarding_complete===false&&typeAllowed(person)).map(person=>({'Name':person.full_name,'Classification':person.cadet_type,'Email':person.email,'Phone':person.phone||'','Invitation sent':person.invited_at||'','Account status':'Pending invitation setup'})));
-    const filteredProfiles=data.profiles.filter(person=>person.active&&['GMC','POC'].includes(person.cadet_type)&&typeAllowed(person));
-    add('noShift',filteredProfiles.filter(person=>(assignmentsByCadet.get(person.id)||[]).length===0).map(person=>({'Name':person.full_name,'Classification':person.cadet_type,'Class level':person.class_level||'','Flight':person.flight_name||'','Email':person.email,'Phone':person.phone||'','Month-range shifts':0})));
-    const assignmentRows=activeAssignments.filter(item=>typeAllowed(profileById.get(item.cadet_id))).map(item=>{const detail=detailById.get(item.detail_id),person=profileById.get(item.cadet_id),assigner=profileById.get(item.assigned_by);return {'Date':dateOnly(detail?.detail_date),'Day':labelDate(detail?.detail_date),'Detail':detail?.detail_type,'Report time':timeOnly(detail?.report_time),'Ceremony time':timeOnly(detail?.ceremony_time),'Position':item.position==='POC_LEAD'?'POC lead':'GMC','Member':person?.full_name,'Classification':person?.cadet_type,'Class level':person?.class_level||'','Flight':person?.flight_name||'','Assignment source':item.source,'Assigned by':assigner?.full_name||'','Assigned at':item.assigned_at||''}});
-    add('assignments',assignmentRows);
-    add('workload',data.profiles.filter(person=>person.active&&typeAllowed(person)).map(person=>{const memberAssignments=assignmentsByCadet.get(person.id)||[],gmc=memberAssignments.filter(item=>item.position==='CADET').length,poc=memberAssignments.filter(item=>item.position==='POC_LEAD').length;return {'Member':person.full_name,'Classification':person.cadet_type,'Class level':person.class_level||'','Flight':person.flight_name||'','GMC shifts':gmc,'POC lead shifts':poc,'Total shifts':memberAssignments.length,'Details in range':memberAssignments.map(item=>{const detail=detailById.get(item.detail_id);return `${dateOnly(detail?.detail_date)} ${detail?.detail_type}`}).join('; ')}}));
-    const openRows=[];
-    for(const detail of data.details){const assigned=activeAssignments.filter(item=>item.detail_id===detail.id),gmcCount=assigned.filter(item=>item.position==='CADET').length,pocCount=assigned.some(item=>item.position==='POC_LEAD');const gmcOpen=Math.max(0,3-gmcCount),pocOpen=pocCount?0:1;if(detail.blocked){if(!filters.classification||filters.classification==='GMC'||filters.classification==='POC')openRows.push({'Date':dateOnly(detail.detail_date),'Day':labelDate(detail.detail_date),'Detail':detail.detail_type,'Report time':timeOnly(detail.report_time),'Ceremony time':timeOnly(detail.ceremony_time),'GMC assigned':gmcCount,'GMC open':0,'POC lead':pocCount?'Assigned':'Not assigned','POC open':0,'Overall status':`Blocked · ${detail.blocked_reason||'No reason entered'}`,'Attention note':detail.attention_note||''});continue}if(!filters.classification||filters.classification==='GMC')openRows.push({'Date':dateOnly(detail.detail_date),'Day':labelDate(detail.detail_date),'Detail':detail.detail_type,'Report time':timeOnly(detail.report_time),'Ceremony time':timeOnly(detail.ceremony_time),'GMC assigned':gmcCount,'GMC open':gmcOpen,'POC lead':pocCount?'Assigned':'Not assigned','POC open':pocOpen,'Overall status':gmcOpen+pocOpen?'Positions open':'Fully staffed','Attention note':detail.attention_note||''});else if(filters.classification==='POC')openRows.push({'Date':dateOnly(detail.detail_date),'Day':labelDate(detail.detail_date),'Detail':detail.detail_type,'Report time':timeOnly(detail.report_time),'Ceremony time':timeOnly(detail.ceremony_time),'GMC assigned':gmcCount,'GMC open':0,'POC lead':pocCount?'Assigned':'Not assigned','POC open':pocOpen,'Overall status':pocOpen?'Positions open':'Fully staffed','Attention note':detail.attention_note||''})}
-    add('openPositions',openRows);
-    add('attendance',activeAssignments.filter(item=>typeAllowed(profileById.get(item.cadet_id))).map(item=>{const detail=detailById.get(item.detail_id),person=profileById.get(item.cadet_id),record=attendanceByAssignment.get(item.id),confirmer=profileById.get(record?.confirmed_by);const status=record?.confirmed_at?record.status:record?.self_checked_in_at?'PENDING':'NOT CHECKED IN';const checkin=record?.self_checked_in_at||record?.clocked_at||'';return {'Date':dateOnly(detail?.detail_date),'Day':labelDate(detail?.detail_date),'Detail':detail?.detail_type,'Report time':timeOnly(detail?.report_time),'Position':item.position==='POC_LEAD'?'POC lead':'GMC','Member':person?.full_name,'Classification':person?.cadet_type,'Check-in time':checkin,'Attendance status':status,'Confirmed at':record?.confirmed_at||'','Confirmed by':confirmer?.full_name||'','Reviewer note':record?.note||''}}).filter(row=>filters.attendance==='ALL'||row['Attendance status']===filters.attendance));
-    const requestRows=data.requests.filter(item=>{const person=profileById.get(item.requester_id);return typeAllowed(person)&&(filters.request==='ALL'||item.status===filters.request)}).map(item=>{const assignment=assignmentById.get(item.source_assignment_id),detail=detailById.get(assignment?.detail_id),person=profileById.get(item.requester_id),accepted=profileById.get(item.accepted_by);return {'Request type':item.request_type,'Status':item.status,'Date':dateOnly(detail?.detail_date),'Day':labelDate(detail?.detail_date),'Detail':detail?.detail_type,'Position':assignment?.position==='POC_LEAD'?'POC lead':'GMC','Requester':person?.full_name,'Classification':person?.cadet_type,'Reason':item.reason,'Accepted by':accepted?.full_name||'','Created at':item.created_at,'Resolved at':item.resolved_at||'','Admin note':item.admin_note||''}});
+    const add=(key,rows)=>{if(selected.includes(key))result.push({name:reportLabels[key],key,columns:columns[key],rows})};
+    const group=(rows,key)=>{
+      const map=new Map();
+      for(const row of rows){
+        if(!map.has(row[key]))map.set(row[key],[]);
+        map.get(row[key]).push(row);
+      }
+      return map;
+    };
+    const byMember=group(mine,'cadet_id'), staff=group(active,'detail_id');
+    const identity=p=>({Member:p.full_name,Classification:p.cadet_type,'Class level':p.class_level||'',Flight:p.flight_name||''});
+    const position=a=>a.position==='POC_LEAD'?'POC lead':'GMC';
+    const event=d=>({Date:d.detail_date,Day:labelDate(d.detail_date),Detail:d.detail_type,Semester:termFor(d.detail_date),
+      'Report time':timeOnly(d.report_time),'Ceremony time':timeOnly(d.ceremony_time)});
+    const today=isoToday(),clock=overviewClock();
+    const future=d=>upcomingDetail({date:d.detail_date,time:timeOnly(d.ceremony_time)},today,clock);
+    const roster=members.map(p=>({...identity(p),Name:p.full_name,Email:p.email,Phone:p.phone,
+      'Access level':p.admin_level==='SUPER_ADMIN'?'Super Admin':p.admin_level==='ADMIN'?'Admin':'User',
+      'Account status':!p.active?'Inactive':p.onboarding_complete?'Active':'Pending setup',
+      'Invitation sent':stamp(p.invited_at),School:p.school_code==='OTHER'?p.other_school_name:p.school_code,
+      'Missing fields':[!p.phone?.trim() && 'Phone',!p.class_level && 'Class level',(!p.school_code || (p.school_code==='OTHER'&&!p.other_school_name?.trim())) && 'School'].filter(Boolean).join(', ')}));
+    add('roster',roster);
+    add('inviteStatus',roster.filter(p=>p['Account status']==='Pending setup'));
+    add('noShift',members.filter(p=>p.active && p.onboarding_complete && ['GMC','POC'].includes(p.cadet_type) && !byMember.has(p.id))
+      .map(p=>({...identity(p),Name:p.full_name,Email:p.email,Phone:p.phone,'Month-range shifts':0})));
+    add('assignments',mine.map(a=>({...event(byDetail.get(a.detail_id)),...identity(people.get(a.cadet_id)),Position:position(a),
+      'Assignment source':a.source,'Assigned by':name(a.assigned_by),'Assigned at':stamp(a.assigned_at)})));
+    add('workload',members.map(p=>{
+      const shifts=byMember.get(p.id)||[];
+      return {...identity(p),'GMC shifts':shifts.filter(a=>a.position==='CADET').length,'POC lead shifts':shifts.filter(a=>a.position==='POC_LEAD').length,
+        'Total shifts':shifts.length,'Details in range':shifts.map(a=>byDetail.get(a.detail_id)).map(d=>d.detail_date+' '+d.detail_type).sort().join('; ')};
+    }));
+    const staffing=details.map(d=>{
+      const team=staff.get(d.id)||[];
+      const gmc=new Set(team.filter(a=>a.position==='CADET').map(a=>a.cadet_id)).size;
+      const lead=team.find(a=>a.position==='POC_LEAD');
+      const vacancies=d.blocked?0:Math.max(0,3-gmc)+Number(!lead);
+      const upcoming=!d.blocked && future(d);
+      return {...event(d),'GMC assigned':gmc,'GMC open':upcoming?Math.max(0,3-gmc):0,'POC lead':name(lead?.cadet_id),
+        'POC open':upcoming?Number(!lead):0,'Overall status':d.blocked?'Blocked':!upcoming?'Past':vacancies?'Positions open':'Fully staffed',
+        'Attention note':d.attention_note,'Blocked reason':d.blocked_reason,'Positions filled':team.length,'Upcoming vacancies':upcoming?vacancies:0};
+    });
+    add('staffing',staffing);
+    add('exceptions',staffing.filter(r=>r['Overall status']==='Blocked'||r['Attention note']?.trim()));
+    add('openPositions',staffing.filter(r=>r['Upcoming vacancies']>0 && (!filters.classification || r[filters.classification+' open']>0)));
+    const attendanceRows=mine.map(a=>{
+      const d=byDetail.get(a.detail_id),r=attendance.get(a.id);
+      const check=r?.self_checked_in_at||r?.clocked_at;
+      const status=r?.confirmed_at?r.status:check?'PENDING':future(d)?'SCHEDULED':'NOT CHECKED IN';
+      return {...event(d),...identity(people.get(a.cadet_id)),Position:position(a),'Check-in time':stamp(check),'Attendance status':status,
+        'Confirmed at':stamp(r?.confirmed_at),'Confirmed by':name(r?.confirmed_by),'Reviewer note':r?.note};
+    }).filter(row=>filters.attendance==='ALL'||row['Attendance status']===filters.attendance);
+    add('attendance',attendanceRows);
+    add('followUp',attendanceRows.filter(r=>['PENDING','NOT CHECKED IN'].includes(r['Attendance status'])));
+    const requestRows=[];
+    for(const r of data.requests){
+      const a=byAssignment.get(r.source_assignment_id),d=byDetail.get(a?.detail_id),p=people.get(r.requester_id);
+      if(!d||!allowed(p))continue;
+      const status=r.status==='OPEN' && (d.blocked||!future(d))?'EXPIRED':r.status;
+      if(filters.request!=='ALL' && filters.request!==status)continue;
+      requestRows.push({...event(d),...identity(p),'Request type':r.request_type,Status:status,Position:position(a),Requester:p.full_name,Reason:r.reason,
+        'Accepted by':name(r.accepted_by),'Created at':stamp(r.created_at),'Resolved at':stamp(r.resolved_at),'Admin note':r.admin_note});
+    }
     add('requests',requestRows);
-    add('counseling',data.cases.map(item=>{const person=profileById.get(item.cadet_id),initiator=profileById.get(item.initiated_by),reviewer=profileById.get(item.reviewed_by);return {person,item,initiator,reviewer}}).filter(x=>typeAllowed(x.person)).map(({person,item,initiator,reviewer})=>({'Member':person?.full_name,'Classification':person?.cadet_type,'Case status':item.status,'Initiated by':initiator?.full_name||'','Opened at':item.created_at,'Closed at':item.closed_at||'','Reviewed by':reviewer?.full_name||''})));
-    add('notes',data.notes.filter(item=>typeAllowed({cadet_type:item.cadet_type})).map(item=>({'Member':item.full_name,'Classification':item.cadet_type,'Month submitted':String(item.month_start||'').slice(0,7),'Assignment note':item.note||'','Last updated':item.updated_at||'','Revision':item.revision})));
+    const stageMatches=c=>!filters.stage || String(c?.stage)===filters.stage;
+    const caseRows=[];
+    for(const c of data.cases){
+      const p=people.get(c.cadet_id);
+      const linked=c.assignment_id||byAttendance.get(c.attendance_id)?.assignment_id;
+      const d=byDetail.get(byAssignment.get(linked)?.detail_id);
+      if(!allowed(p)||!stageMatches(c)||(!d && (linked||c.attendance_id||filters.detail)))continue;
+      const date=d?.detail_date||stamp(c.created_at).slice(0,10);
+      if(date<filters.from||date>filters.to)continue;
+      caseRows.push({...identity(p),Date:date,Detail:d?.detail_type||'Unlinked',Semester:terms.get(c.semester_id)?.label||termFor(date),
+        Stage:c.stage,Kind:c.counseling_kind,'Case status':c.status,'Signed at':stamp(c.signed_at),'Sent at':stamp(c.sent_at),
+        'Initiated by':name(c.initiated_by),'Opened at':stamp(c.created_at),'Closed at':stamp(c.closed_at),'Reviewed by':name(c.reviewed_by),
+        Waived:waiver.has(c.attendance_id)?'Yes':'No'});
+    }
+    add('counseling',caseRows);
+    const cases=lookup(data.cases.filter(c=>c.attendance_id && c.status!=='VOIDED'),'attendance_id');
+    const missed=[];
+    for(const a of mine){
+      const att=attendance.get(a.id);
+      if(!att?.confirmed_at||att.status!=='NO_SHOW')continue;
+      const c=cases.get(att.id),w=waiver.get(att.id);
+      if(!stageMatches(c))continue;
+      missed.push({...event(byDetail.get(a.detail_id)),...identity(people.get(a.cadet_id)),Stage:c?.stage,'Case status':c?.status||'No active case',
+        'Signed at':stamp(c?.signed_at),Waived:w?'Yes':'No','Waived by':name(w?.granted_by),'Waived at':stamp(w?.created_at)});
+    }
+    add('noShows',missed);
+    add('notes',data.notes.filter(n=>allowed(people.get(n.member_id)) && n.note?.trim() &&
+      n.month_start.slice(0,7)>=filters.from.slice(0,7) && n.month_start.slice(0,7)<=filters.to.slice(0,7))
+      .map(n=>({...identity(people.get(n.member_id)),'Month submitted':n.month_start.slice(0,7),'Assignment note':n.note,'Last updated':stamp(n.updated_at),Revision:n.revision})));
     return result;
   }
   function exportWorkbook(sheets,filters){
     if(!window.XLSX)throw new Error('Excel export is unavailable because the workbook library did not load. Reload the page and try again.');
-    const workbook=XLSX.utils.book_new(),meta=[['DET 607 · Flag Detail Management'],['Report period',filters.from,filters.to],['Classification',filters.classification||'All'],['Account filter',filters.account],['Attendance status filter',filters.attendance],['Request status filter',filters.request],['Generated',new Date().toISOString()],['Privacy','Counseling export contains summary fields only; no facts or resolution text.']];
+    const workbook=XLSX.utils.book_new(),meta=[['DET 607 · Flag Detail Management'],['Report period',filters.from,filters.to],['Classification',filters.classification||'All'],['Account filter',filters.account],['Attendance status filter',filters.attendance],['Request status filter',filters.request],['Detail',filters.detail||'All'],['Counseling stage',filters.stage||'All'],['Generated (Eastern)',stamp(new Date())],['Scope','Roster is current. Staffing counts all members. Guidance notes use submission month. Times are Eastern.'],['Privacy','Counseling export contains summary fields only; no facts or resolution text.']];
     XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(meta),'Report Info');
     sheets.forEach(sheet=>{const table=[sheet.columns,...(sheet.rows.length?sheet.rows.map(row=>sheet.columns.map(column=>row[column]??'')):[sheet.columns.map((_,index)=>index===0?'No records match the selected filters.':'')])];const worksheet=XLSX.utils.aoa_to_sheet(table);worksheet['!autofilter']={ref:`A1:${XLSX.utils.encode_col(Math.max(0,sheet.columns.length-1))}${table.length}`};worksheet['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};worksheet['!cols']=sheet.columns.map(column=>({wch:Math.min(42,Math.max(14,column.length+2))}));XLSX.utils.book_append_sheet(workbook,worksheet,sheet.name.slice(0,31))});
     const file=`DET607_Reports_${filters.from}_to_${filters.to}.xlsx`;XLSX.writeFile(workbook,file);
   }
-  async function generate(){
-    if(!isSuperAdmin())return;
-    if(state.loading)return;
-    state.loading=true;const button=$('#generate-reports');button.disabled=true;button.textContent='Building workbook…';$('#report-result').textContent='Loading selected report data…';
-    try{const filters=selectOptions(),selected=[...document.querySelectorAll('[data-report]:checked')].map(input=>input.value);if(!selected.length)throw new Error('Select at least one report.');const data=await loadData(filters),sheets=buildSheets(data,filters,selected);if(!sheets.length)throw new Error('No reports were selected.');exportWorkbook(sheets,filters);$('#report-result').textContent=`Workbook ready: ${sheets.map(sheet=>`${sheet.name} (${sheet.rows.length})`).join(' · ')}. Records with no matches are identified on their sheet.`}
-    catch(error){$('#report-result').textContent=`Could not generate reports: ${error.message}`}
-    finally{state.loading=false;button.disabled=false;button.textContent='Generate Excel workbook'}
+  let revision=0,timer;
+  function refresh(download=false){
+    clearTimeout(timer);
+    const token=++revision;
+    const preview=$('#report-preview'),result=$('#report-result'),button=$('#generate-reports');
+    if(!preview)return;
+    preview.replaceChildren();
+    result.textContent='';
+    button.disabled=true;
+    if(!isSuperAdmin()||!$('#reports').classList.contains('active-view'))return;
+    $('#report-semester').disabled=!window.det607Period?.semester;
+    result.textContent=download?'Preparing workbook…':'Refreshing counts…';
+    timer=setTimeout(async()=>{
+      try{
+        const filters=selectOptions();
+        const selected=Array.from(document.querySelectorAll('[data-report]:checked'),input=>input.value);
+        if(!selected.length)throw new Error('Select at least one report.');
+        const data=await loadData(filters,selected);
+        if(token!==revision||!isSuperAdmin()||!$('#reports').classList.contains('active-view'))return;
+        const sheets=buildSheets(data,filters,selected);
+        for(const sheet of sheets){
+          const row=document.createElement('li');
+          row.textContent=sheet.name+' ('+sheet.rows.length+')';
+          preview.append(row);
+        }
+        if(download)exportWorkbook(sheets,filters);
+        result.textContent=(download?'Workbook generated':'Counts updated')+' at '+overviewClock()+' ET for '+filters.from+' through '+filters.to+'.';
+      }catch(error){
+        if(token===revision)result.textContent=error.message;
+      }finally{
+        if(token===revision)button.disabled=false;
+      }
+    },download?0:300);
   }
-  function init(){const {from,to}=defaultDates();if($('#report-from')&&!$('#report-from').value){$('#report-from').value=from;$('#report-to').value=to}$('#generate-reports')?.addEventListener('click',generate);}
-  document.addEventListener('det607:profile',event=>{state.profile=event.detail?.profile||window.det607CurrentProfile;showAccess()});
-  document.addEventListener('DOMContentLoaded',()=>{state.profile=window.det607CurrentProfile;init();showAccess()});
-  window.det607LoadReports=()=>{state.profile=window.det607CurrentProfile;showAccess()};
+  function setDates(start,end){
+    $('#report-from').value=start;
+    $('#report-to').value=end;
+    refresh();
+  }
+  function enter(){
+    state.profile=window.det607CurrentProfile;
+    showAccess();
+    refresh();
+  }
+  document.addEventListener('DOMContentLoaded',()=>{
+    const {from,to}=defaultDates();
+    if(!$('#report-from').value)setDates(from,to);
+    $('#reports').addEventListener('change',()=>refresh());
+    $('#generate-reports').onclick=()=>refresh(true);
+    $('#report-refresh').onclick=()=>refresh();
+    $('#report-semester').onclick=()=>{
+      const term=window.det607Period?.semester;
+      if(term)setDates(term.start_date,term.end_date);
+    };
+    $('#report-period').onclick=()=>{
+      const range=window.det607Period?.range;
+      if(range)setDates(range.start,range.end);
+      else {const dates=defaultDates();setDates(dates.from,dates.to)}
+    };
+    enter();
+  });
+  document.addEventListener('det607:profile',enter);
+  document.addEventListener('det607:period',()=>refresh());
+  window.det607LoadReports=enter;
 })();
