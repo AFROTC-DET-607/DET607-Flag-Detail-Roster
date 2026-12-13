@@ -28,8 +28,9 @@
     if (!list || !profile) return;
     const heading = document.querySelector('#attendance-description');
     if (heading) heading.textContent = isSuperAdmin() ? 'Review and confirm any attendance record, including your own. Cadets can check in first; every final decision is recorded.' : isAdmin() ? 'Review and confirm any attendance record, including your own. Cadets can check in first; every final decision is recorded.' : isPoc() ? 'Review and confirm attendance for all other members. You can check in for your own detail; a Super Admin must confirm your attendance.' : 'Check in for your own assigned flag detail. A POC will confirm the final attendance record.';
-    if (!rows.length) { list.innerHTML = '<p class="muted">No attendance records or review assignments are available.</p>'; return; }
-    list.innerHTML = rows.map(row => {
+    const selected = rows.filter(row => window.det607Period.inRange(row.detail_date));
+    if (!selected.length) { list.innerHTML = '<p class="muted">No attendance records for this month. Select another month above to review earlier details.</p>'; return; }
+    list.innerHTML = selected.map(row => {
       // `is_own` is determined by the secured roster RPC.  Using it avoids a
       // stale client profile object hiding a cadet's own check-in control.
       // A GMC roster response is restricted to that GMC's own assignments.
@@ -83,6 +84,7 @@
       }
     };
   }
+  document.addEventListener('det607:period', render);
   document.addEventListener('det607:profile', event => {
     profile = event.detail.profile;
     const recordButton = $('#record-attendance');

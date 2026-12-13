@@ -321,3 +321,31 @@
   #overview-range input { font-size:16px; padding:6px }
   #overview-range button { padding:10px 6px }
 }
+
+#operations-period {
+  display:flex; align-items:flex-end; flex-wrap:wrap; gap:14px; padding:18px;
+  background:#e6f1fa; border-left:4px solid #1262a0; margin:0 0 18px;
+}
+#operations-period[hidden], #counseling-semester-admin[hidden] {display:none!important}
+.period-info {display:grid; gap:6px; flex:1 1 230px; align-self:center}
+.period-info small {color:#38566e; overflow-wrap:anywhere}
+#operations-period label {display:grid; gap:5px; font-size:13px; font-weight:600; min-width:0}
+#operations-period :is(input,select), #overview-range input, #active-counseling-semester {
+  background:white; color:#102a43; border:1px solid #c8d9e8; border-radius:7px;
+  min-height:44px; max-width:100%; min-width:0; padding:8px 12px; font:inherit;
+}
+#view-semester {width:210px}
+#counseling-semester-admin .semester-controls {display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+#active-counseling-semester {flex:1 1 260px}
+#active-semester-summary {flex-basis:100%}
+#previous-month:disabled,#next-month:disabled {opacity:.4;cursor:default}
+@media(max-width:650px){
+  #operations-period {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}
+  #operations-period :is(input,select), #overview-range input,#active-counseling-semester {width:100%;font-size:16px;padding:8px}
+  #counseling-semester-admin .panel-title {display:grid;gap:10px}
+  #counseling-semester-admin .semester-controls>* {width:100%}
+}
+
+#counseling-semester-admin summary {cursor:pointer; color:#11629f; font-weight:700}
+#counseling-semester-admin[open] summary {margin-bottom:14px}
+#schedule-month[hidden],#open-month[hidden]{display:none!important}

@@ -75,7 +75,7 @@ function overviewSummary(details, profile, range, today, clock, requests, cases)
 
 let overviewRange;
 function resetOverview() {
-  overviewRange = overviewMonth(window.det607PortalToday());
+  overviewRange = window.det607Period?.range || overviewMonth(window.det607PortalToday());
   $('#overview-start').value = overviewRange.start;
   $('#overview-end').value = overviewRange.end;
   $('#overview-end').setCustomValidity('');
@@ -115,7 +115,7 @@ function renderDashboard() {
   const {admin, visible, upcoming, personal, todayRows, vacancies, open, capacity, filled, pending, reviews} = s;
   // The sidebar always follows the schedule picker, independent of custom Overview dates.
   const scheduleKey = typeof scheduleMonthValue === 'function' ? scheduleMonthValue() : today.slice(0,7);
-  $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && upcomingDetail(d,today,clock))
+  $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && (!window.det607Period || window.det607Period.inRange(d.date)) && upcomingDetail(d,today,clock))
     .reduce((total,d) => total + openPositions(d),0);
   const showDetails = (title, list, vacanciesOnly = false) => overviewDialog(title, list.map(d =>
     `${d.date} · ${d.type} · Report ${d.report} · Ceremony ${d.time} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
@@ -173,6 +173,7 @@ window.det607RenderOrganizationDashboard = window.det607RefreshCadetDashboard = 
 const det607ShowView = showView;
 showView = function showPortalView(id) {
   det607ShowView(id);
+  window.det607Period?.showPage(id);
   if (id === 'dashboard') {
     resetOverview();
     window.loadCoverageRequests?.();

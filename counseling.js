@@ -82,32 +82,19 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     }));
   }
 
-  async function loadSemesters() {
+  async function loadSemesters(refresh = true) {
     if (!window.det607Supabase || !state.profile) return;
-    const { data, error } = await window.det607Supabase.rpc('get_counseling_semesters');
-    let semesters = data || [];
-    if (error || !semesters.length) {
-      // Keep the selector resilient if the RPC cache or deployment is behind.
-      // This table contains only semester labels and date ranges; RLS limits
-      // direct reads to authenticated accounts.
-      const fallback = await window.det607Supabase
-        .from('counseling_semesters')
-        .select('id,label,start_date,end_date,active')
-        .order('start_date', { ascending: false });
-      if (fallback.error) {
-        const select = $('#active-counseling-semester');
-        if (select) select.innerHTML = '<option value="">Could not load semesters</option>';
-        const summary = $('#active-semester-summary');
-        if (summary) summary.textContent = 'Semester list unavailable. Refresh and retry.';
-        throw error || fallback.error;
-      }
-      if (fallback.data?.length) semesters = fallback.data;
-    }
-    state.semesters = semesters;
+    if (refresh) await window.det607Period.load(state.profile);
+    state.semesters = window.det607Period.terms;
     state.activeSemester = state.semesters.find(item => item.active) || null;
     const panel = $('#counseling-semester-admin');
     if (panel) panel.hidden = !isSuperAdmin();
     const select = $('#active-counseling-semester');
+    if (window.det607Period.failed) {
+      $('#active-semester-summary').textContent = 'Semester settings unavailable. Refresh to retry.';
+      select.replaceChildren();
+      return;
+    }
     if (select) {
       select.innerHTML = state.semesters.length
         ? state.semesters.map(item => `<option value="${item.id}" ${item.active ? 'selected' : ''}>${escapeHtml(item.label)} · ${escapeHtml(item.start_date)} to ${escapeHtml(item.end_date)}${item.active ? ' (active)' : ''}</option>`).join('')
@@ -115,7 +102,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     }
     const summary = $('#active-semester-summary');
     if (summary) summary.textContent = state.activeSemester
-      ? `Progression resets within ${state.activeSemester.label}.`
+      ? `Active for DET 607 · ${state.activeSemester.label} · ${state.activeSemester.start_date} to ${state.activeSemester.end_date}`
       : 'Set up and activate a semester before generating progressive no-show counseling.';
   }
 
@@ -125,8 +112,8 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     state.loading = true;
     renderCases();
     try {
+      await loadSemesters(false);
       await loadAssignments();
-      await loadSemesters();
       const { data, error } = await window.det607Supabase
         .from('counseling_cases')
         .select('id,attendance_id,assignment_id,cadet_id,initiated_by,status,facts,reason,incident_description,expected_standards,corrective_action,drafted_text,sent_at,cadet_explanation,cadet_dispute,acknowledged,signed_name,signed_at,supervisor_remarks,void_reason,created_at,semester_id,stage,no_show_count,counseling_kind')
@@ -246,27 +233,30 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
 
   function createSemesterForm() {
     if (!isSuperAdmin()) return;
-    openModal(`<p class="eyebrow">SUPER ADMIN · WING CHIEF OF STAFF</p><h2>Add semester</h2><p>Each semester has its own no-show progression. Activating the new semester starts a fresh count within its date range.</p><div class="form-row"><label>Semester name</label><input id="semester-label" placeholder="Spring 2027" maxlength="80"></div><div class="form-row"><label>Start date</label><input id="semester-start" type="date"></div><div class="form-row"><label>End date</label><input id="semester-end" type="date"></div><div class="modal-actions"><button class="secondary" id="cancel-semester">Cancel</button><button class="primary" id="save-semester">Create semester</button></div>`);
+    openModal(`<p class="eyebrow">SUPER ADMIN · WING CHIEF OF STAFF</p><h2>Add semester</h2><p>Save a future semester without changing the active one. Choose Activate semester on Overview when ready.</p><div class="form-row"><label>Semester name</label><input id="semester-label" placeholder="Spring 2027" maxlength="80"></div><div class="form-row"><label>Start date</label><input id="semester-start" type="date"></div><div class="form-row"><label>End date</label><input id="semester-end" type="date"></div><div class="modal-actions"><button class="secondary" id="cancel-semester">Cancel</button><button class="primary" id="save-semester">Create semester</button></div>`);
     $('#cancel-semester').onclick = closeModal;
     $('#save-semester').onclick = async () => {
+      if (window.det607Period.failed) return showToast('Refresh semester settings before creating a semester.');
+      const start = $('#semester-start').value, end = $('#semester-end').value;
+      if ($('#semester-label').value.trim().length < 3 || !start || !end || end < start) return showToast('Enter a name and valid semester dates.');
+      if (state.semesters.some(t => start <= t.end_date && end >= t.start_date)) return showToast('Those dates overlap an existing semester.');
       const button = $('#save-semester'); button.disabled = true; button.textContent = 'Saving…';
       const { data, error } = await window.det607Supabase.rpc('create_counseling_semester', {
         new_label: $('#semester-label').value.trim(), new_start_date: $('#semester-start').value, new_end_date: $('#semester-end').value
       });
       if (error) { button.disabled = false; button.textContent = 'Create semester'; return showToast(error.message); }
       const semesterId = data;
-      const { error: activateError } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: semesterId });
-      if (activateError) { closeModal(); await loadSemesters(); return showToast(`Semester created, but could not be activated: ${activateError.message}`); }
       closeModal();
       try {
         await loadSemesters();
-        if (!state.semesters.some(item => item.id === semesterId && item.active)) {
+        if (!state.semesters.some(item => item.id === semesterId)) {
           throw new Error('The new semester was created, but it could not be read back. Refresh and verify your account access before retrying.');
         }
       } catch (reloadError) {
         return showToast(`Semester saved, but the list did not refresh: ${reloadError.message}`);
       }
-      showToast('Semester created and activated.');
+      $('#active-counseling-semester').value = semesterId;
+      showToast('Semester saved. Activate it when ready.');
     };
   }
 
@@ -274,6 +264,9 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     if (!isSuperAdmin()) return;
     const target = $('#active-counseling-semester')?.value;
     if (!target) return showToast('Create a semester first.');
+    const term = state.semesters.find(t => t.id === target);
+    if (!term || term.active) return showToast('Choose a different semester to activate.');
+    if (!confirm(`Activate ${term.label} (${term.start_date} to ${term.end_date}) for all DET 607 members? This updates the default month and keeps existing schedules, attendance and counseling history.`)) return;
     const { error } = await window.det607Supabase.rpc('set_active_counseling_semester', { target_semester_id: target });
     if (error) return showToast(error.message);
     try {
@@ -281,7 +274,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       if (!state.semesters.some(item => item.id === target && item.active)) {
         throw new Error('The selected semester did not appear as active after saving.');
       }
-      showToast('Active counseling semester updated.');
+      showToast('Active semester updated for DET 607.');
     } catch (reloadError) {
       showToast(`Semester change may have saved, but the list did not refresh: ${reloadError.message}`);
     }
@@ -452,7 +445,10 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     $('#create-counseling-semester').onclick = createSemesterForm;
     $('#activate-counseling-semester').onclick = activateSemester;
     window.renderCases = renderCases;
-    window.det607ReloadCases = loadCases;
+    window.det607ReloadCases = async () => {
+      try { await loadSemesters(); } catch { showToast('Could not refresh semester settings.'); }
+      await loadCases();
+    };
     loadCases();
   });
   document.addEventListener('det607:no-show-confirmed', event => {

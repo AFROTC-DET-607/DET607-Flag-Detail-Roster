@@ -275,7 +275,7 @@ function renderCalendar() {
   const selectedMonth = `${year}-${String(month + 1).padStart(2, '0')}`;
   const todayKey = easternDateKey();
   const canBlock = window.det607CurrentProfile?.admin_level === 'SUPER_ADMIN';
-  const monthDetails = data.details.filter(detail => detail.date.startsWith(selectedMonth));
+  const monthDetails = data.details.filter(detail => window.det607Period.inRange(detail.date));
   const firstOperationalDate = new Date(year, month, 1);
   while (firstOperationalDate.getDay() === 0 || firstOperationalDate.getDay() === 5 || firstOperationalDate.getDay() === 6) firstOperationalDate.setDate(firstOperationalDate.getDate() + 1);
   // The visual calendar starts on Monday, so pad only the weekday columns
@@ -288,6 +288,10 @@ function renderCalendar() {
     if (date.getDay() === 0 || date.getDay() === 5 || date.getDay() === 6) continue;
     const iso = `${selectedMonth}-${String(day).padStart(2, '0')}`;
     const weekday = date.toLocaleDateString('en-US', { weekday: 'long' });
+    if (!window.det607Period.inRange(iso)) {
+      cells.push(`<div class="cal-day past-day"><div class="cal-date">${day}</div><small>Outside semester</small></div>`);
+      continue;
+    }
     const details = monthDetails.filter(detail => detail.date === iso);
     // Treat a date as unavailable when either of its two detail records is
     // blocked. This deliberately does not rely only on the cached date map,
@@ -356,7 +360,7 @@ function renderOpen() {
   renderDashboard();
   const selectedMonth = scheduleMonthValue();
   const monthLabel = new Date(`${selectedMonth}-01T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const publishedForMonth = data.details.filter(detail => detail.date.startsWith(selectedMonth));
+  const publishedForMonth = data.details.filter(detail => window.det607Period.inRange(detail.date));
   const today = easternDateKey(), clock = overviewClock();
   const vacancies = publishedForMonth.filter(detail => !detail.blocked && upcomingDetail(detail,today,clock) && openPositions(detail));
   if (!publishedForMonth.length) {
@@ -390,7 +394,6 @@ async function monthlyShiftCounts(detailDate) {
 
 let workloadReportKey = '';
 let monthlyWorkloadCadets = [];
-let monthlyWorkloadMonth = '';
 async function renderMonthlyWorkloadReport() {
   const panel = document.querySelector('#monthly-workload-report');
   const content = document.querySelector('#monthly-workload-content');
@@ -399,23 +402,23 @@ async function renderMonthlyWorkloadReport() {
   panel.hidden = !isAdmin;
   if (!isAdmin) return;
   const targetMonth = `${year}-${String(month + 1).padStart(2, '0')}-01`;
-  const key = `${targetMonth}:${window.det607CurrentProfile.id}`;
+  const key = `${window.det607Period.range?.start}:${window.det607Period.range?.end}:${targetMonth}:${window.det607CurrentProfile.id}`;
   workloadReportKey = key;
   content.innerHTML = '<p class="muted">Loading staffing report…</p>';
-  const [profilesResult, countsResult] = await Promise.all([
-    supabaseClient.from('profiles').select('id,full_name,cadet_type,class_level').eq('active', true).order('full_name'),
-    supabaseClient.rpc('get_monthly_shift_counts', { target_month: targetMonth })
-  ]);
+  const profilesResult = await supabaseClient.from('profiles').select('id,full_name,cadet_type,class_level').eq('active', true).order('full_name');
   if (workloadReportKey !== key) return;
-  if (profilesResult.error || countsResult.error) {
-    content.innerHTML = `<p class="muted">The staffing report could not load: ${escapeRosterText((profilesResult.error || countsResult.error).message)}</p>`;
+  if (profilesResult.error) {
+    content.textContent = 'The staffing report could not load: ' + profilesResult.error.message;
     return;
   }
-  const counts = new Map((countsResult.data || []).map(item => [item.cadet_id, Number(item.shift_count) || 0]));
+  const counts = new Map();
+  for (const d of data.details) {
+    if (d.blocked || !window.det607Period.inRange(d.date)) continue;
+    for (const id of new Set([...d.cadetIds,d.pocId].filter(Boolean))) counts.set(id,(counts.get(id) || 0)+1);
+  }
   const cadets = (profilesResult.data || []).map(cadet => ({ ...cadet, count: counts.get(cadet.id) || 0 }))
     .sort((left, right) => left.count - right.count || left.full_name.localeCompare(right.full_name));
   monthlyWorkloadCadets = cadets;
-  monthlyWorkloadMonth = targetMonth.slice(0, 7);
   const zeroShiftCadets = cadets.filter(cadet => cadet.count === 0);
   const assignedCadets = cadets.length - zeroShiftCadets.length;
   const monthName = new Date(`${targetMonth}T12:00`).toLocaleDateString('en-US', { month: 'long' });
@@ -473,8 +476,8 @@ async function assignCadetFromWorkload(cadetId) {
   if (window.det607CurrentProfile?.admin_level !== 'SUPER_ADMIN') return toast('Only the Super Admin can place cadets into a shift.');
   const cadet = monthlyWorkloadCadets.find(item => item.id === cadetId);
   if (!cadet) return toast('Cadet information is no longer available. Refresh and try again.');
-  const detailMonth = monthlyWorkloadMonth || scheduleMonthValue();
-  const compatibleDetails = data.details.filter(detail => detail.date.startsWith(detailMonth) && !detail.blocked && (cadet.cadet_type === 'POC' ? !detail.poc : detail.cadets.some(name => !name)));
+
+  const compatibleDetails = data.details.filter(detail => window.det607Period.inRange(detail.date) && !detail.blocked && (cadet.cadet_type === 'POC' ? !detail.poc : detail.cadets.some(name => !name)));
   if (!compatibleDetails.length) return toast(`There are no open ${cadet.cadet_type === 'POC' ? 'POC' : 'GMC'} positions for ${cadet.full_name} in this month.`);
   modal(`<p class="eyebrow">QUICK PLACEMENT</p><h2>${escapeRosterText(cadet.full_name)}</h2><p>${escapeRosterText(cadet.cadet_type)} · ${cadet.count} shift${cadet.count === 1 ? '' : 's'} in this month. Choose an eligible open flag detail.</p><div class="form-row"><label>Open shift</label><select id="workload-placement-detail">${compatibleDetails.map(detail => `<option value="${detail.id}">${escapeRosterText(weekdayDetailDate(detail.date))} · ${escapeRosterText(detail.type)} · report ${escapeRosterText(detail.report)}</option>`).join('')}</select></div><div id="workload-placement-note-review" class="assignment-note-review"></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-workload-placement" disabled>Assign shift</button></div>`);
   const button = document.querySelector('#save-workload-placement');
@@ -701,7 +704,11 @@ async function loadLiveRoster(profile, email) {
   document.querySelector('#profile-name').textContent = displayName;
   document.querySelector('#profile-email').textContent = email || '';
   document.querySelector('#profile-role').textContent = profileRole;
-  window.det607CurrentProfile=profile; applyRoleAccess(profile); await loadImportantInformation(); await refreshNotificationIndicator(); document.dispatchEvent(new CustomEvent('det607:profile', { detail: { profile, email } }));
+  window.det607CurrentProfile=profile;
+  applyRoleAccess(profile);
+  try { await window.det607Period.load(profile); }
+  catch { toast('Semester unavailable. Using calendar months until the next refresh.'); }
+  await loadImportantInformation(); await refreshNotificationIndicator(); document.dispatchEvent(new CustomEvent('det607:profile', { detail: { profile, email } }));
   document.querySelector('#page-title').textContent = window.det607DashboardGreeting
     ? window.det607DashboardGreeting()
     : `Welcome, ${displayName}.`;
@@ -966,7 +973,7 @@ function selectScheduleMonth(value) {
 async function publishSelectedMonth(monthKey) {
   const selected = new Date(`${monthKey}T12:00`);
   const publishLabel = selected.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (!confirm(`Publish the ${publishLabel} schedule? Weekday Reveille and Retreat details will be created. Active cadets will be notified and eligible cadets can claim open slots.`)) return;
+  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday Reveille and Retreat details will be created. Active cadets will be notified and eligible cadets can claim open slots.`)) return;
   const { data, error } = await supabaseClient.rpc('publish_month_schedule', { target_month: monthKey });
   if (error) return toast(error.message);
   const published = Array.isArray(data) ? data[0] : data;
@@ -1007,12 +1014,21 @@ async function publishSelectedMonth(monthKey) {
 
 function publishCurrentMonth() {
   const current = scheduleMonthValue();
-  modal(`<p class="eyebrow">SCHEDULE PUBLICATION</p><h2>Choose a month to publish</h2><p>Publishing creates Reveille and Retreat on every weekday only. Each detail has three GMC slots and one POC lead slot.</p><div class="form-row"><label for="publish-month">Schedule month</label><input id="publish-month" type="month" value="${current}" min="${new Date().toISOString().slice(0, 7)}"></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-publish-month">Continue</button></div>`);
+  const term = window.det607Period.semester;
+  if (!term || window.det607Period.failed) return toast('Select a semester before publishing.');
+  modal(`<p class="eyebrow">SCHEDULE PUBLICATION</p><h2>Choose a month to publish</h2><p>Publishing creates Reveille and Retreat Monday through Thursday in the displayed semester. Each detail has three GMC slots and one POC lead slot.</p><div class="form-row"><label for="publish-month">Schedule month</label><input id="publish-month" type="month" value="${current}" min="${term.start_date.slice(0,7)}" max="${term.end_date.slice(0,7)}"></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-publish-month">Continue</button></div>`);
   document.querySelector('#confirm-publish-month').onclick = () => {
     const monthKey = monthKeyFromSelection(document.querySelector('#publish-month').value);
     if (!monthKey) return toast('Select a schedule month.');
+    const period = window.det607Period;
+    const key = monthKey.slice(0,7);
+    const term = period.semester;
+    if (!term || !periodBounds(term,key)) return toast('Choose a month in the semester displayed on Overview.');
+    if (key < easternDateKey().slice(0,7)) return toast('Choose the current month or a future month.');
+    const range = periodBounds(term,key), full = overviewMonth(monthKey);
+    if (range.start !== full.start || range.end !== full.end) return toast('Publication creates a full month. This month extends outside the semester.');
     close();
-    selectScheduleMonth(monthKey.slice(0, 7));
+    window.det607Period.changeMonth(monthKey.slice(0, 7));
     publishSelectedMonth(monthKey);
   };
 }
@@ -1020,6 +1036,8 @@ function publishCurrentMonth() {
 document.querySelector('#publish').onclick = publishCurrentMonth;
 function resetSelectedMonthSchedule() {
   const monthKey = scheduleMonthValue();
+  const full = overviewMonth(monthKey+'-01'), range = window.det607Period.range;
+  if (!range || range.start !== full.start || range.end !== full.end) return toast('Reset affects the entire month. Switch to Browse by month to review all dates first.');
   const monthLabel = new Date(`${monthKey}-01T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   modal(`<p class="eyebrow">SUPER ADMIN RESET</p><h2>Reset ${escapeRosterText(monthLabel)}?</h2><p>This clears every GMC and POC assignment for this month, cancels month-specific scheduled notifications, and returns the schedule to draft. Blocked dates and time exceptions are kept. You can publish the month again afterwards.</p><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary danger-action" id="confirm-month-reset">Reset month</button></div>`);
   document.querySelector('#confirm-month-reset').onclick = async () => {
@@ -1036,24 +1054,6 @@ function resetSelectedMonthSchedule() {
   };
 }
 document.querySelector('#reset-month-schedule').onclick = resetSelectedMonthSchedule;
-document.querySelector('#schedule-month').onchange = event => selectScheduleMonth(event.target.value);
-document.querySelector('#open-month').onchange = event => selectScheduleMonth(event.target.value);
-document.querySelector('#previous-month').onclick = () => {
-  month -= 1;
-  if (month < 0) { month = 11; year -= 1; }
-  window.det607SelectedScheduleMonth = scheduleMonthValue();
-  renderCalendar();
-  renderOpen();
-  syncScheduleMonthPicker();
-};
-document.querySelector('#next-month').onclick = () => {
-  month += 1;
-  if (month > 11) { month = 0; year += 1; }
-  window.det607SelectedScheduleMonth = scheduleMonthValue();
-  renderCalendar();
-  renderOpen();
-  syncScheduleMonthPicker();
-};
 syncScheduleMonthPicker();
 window.det607RefreshSelectedMonth = () => {
   renderCalendar();
@@ -1065,7 +1065,7 @@ window.det607RefreshSelectedMonth = () => {
 async function openSuperAdminPlacement() {
   const profile = window.det607CurrentProfile;
   if (profile?.admin_level !== 'SUPER_ADMIN') return toast('Only the Super Admin can place cadets into open positions.');
-  const openDetails = data.details.filter(detail => !detail.blocked && (detail.cadets.some(name => !name) || !detail.poc));
+  const openDetails = data.details.filter(detail => window.det607Period.inRange(detail.date) && !detail.blocked && (detail.cadets.some(name => !name) || !detail.poc));
   if (!openDetails.length) return toast('There are no unfilled positions in the published schedule.');
   const { data: cadets, error } = await supabaseClient.from('profiles').select('id,full_name,cadet_type,active').eq('active', true).order('full_name');
   if (error) return toast(error.message);
@@ -1107,7 +1107,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') setM
 
 async function openScheduleException(){
   if(!['ADMIN','SUPER_ADMIN'].includes(window.det607CurrentProfile?.admin_level))return toast('Administrator access is required.');
-  const selectedMonth=scheduleMonthValue(),details=data.details.filter(detail=>detail.date.startsWith(selectedMonth)&&!detail.blocked);
+  const details=data.details.filter(detail=>window.det607Period.inRange(detail.date)&&!detail.blocked);
   if(!details.length)return toast('Publish this month first, then select the weekday detail that needs a time exception.');
   modal(`<p class="eyebrow">SCHEDULE EXCEPTION</p><h2>Edit a selected flag-detail date</h2><p>Choose the exact weekday and detail. This changes only that shift; the standard monthly times remain unchanged.</p><div class="form-row"><label>Scheduled detail</label><select id="exception-detail">${details.map(detail=>`<option value="${detail.id}">${fmtDate(detail.date)} · ${detail.type} · report ${detail.report}</option>`).join('')}</select></div><div class="form-row"><label>Report time</label><input id="exception-report" type="time" value="${details[0].reportInput || details[0].report}"></div><div class="form-row"><label>Ceremony time</label><input id="exception-ceremony" type="time" value="${details[0].timeInput || details[0].time}"></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-exception">Save exception</button></div>`);
   const picker=document.querySelector('#exception-detail');
@@ -1120,12 +1120,13 @@ document.querySelector('#create-detail').onclick = openScheduleException;
 async function blockScheduleDate(initialDate = '') {
   if (window.det607CurrentProfile?.admin_level !== 'SUPER_ADMIN') return toast('Only the Super Admin can block a schedule date.');
   const selectedMonth = scheduleMonthValue(), firstDay = `${selectedMonth}-01`, lastDay = new Date(year, month + 1, 0).getDate();
-  const available = data.details.filter(detail => detail.date.startsWith(selectedMonth) && !detail.blocked).map(detail => detail.date);
+  const available = data.details.filter(detail => window.det607Period.inRange(detail.date) && !detail.blocked).map(detail => detail.date);
   const fallback = available.find(date => new Date(`${date}T12:00`) >= new Date(new Date().setHours(0,0,0,0))) || available[0] || `${selectedMonth}-${String(Math.min(1 + ((8 - new Date(`${firstDay}T12:00`).getDay()) % 7), lastDay)).padStart(2, '0')}`;
   modal(`<p class="eyebrow">SCHEDULE AVAILABILITY</p><h2>Block a date</h2><p>Choose a weekday in ${new Date(`${firstDay}T12:00`).toLocaleDateString('en-US',{month:'long',year:'numeric'})}. The reason will be displayed to cadets, and this date cannot be selected for a flag detail.</p><div class="form-row"><label>Date</label><input id="block-input" type="date" min="${firstDay}" max="${selectedMonth}-${String(lastDay).padStart(2, '0')}" value="${initialDate || fallback}"></div><div class="form-row"><label>Reason</label><input id="block-reason" placeholder="Holiday, closure, training event, or other reason" required></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-block-date">Confirm block</button></div>`);
   document.querySelector('#confirm-block-date').onclick = async () => {
     const date = document.querySelector('#block-input').value;
     const reason = document.querySelector('#block-reason').value.trim();
+    if (!window.det607Period.inRange(date)) return toast('Choose a date within the displayed month.');
     if (!date || !reason) return toast('Enter both a date and reason.');
     const button = document.querySelector('#confirm-block-date'); button.disabled = true; button.textContent = 'Blocking…';
     const day = new Date(`${date}T12:00`).getDay();

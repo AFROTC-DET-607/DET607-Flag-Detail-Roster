@@ -28,22 +28,27 @@
     const host = byId('#request-list');
     if (!host) return;
     const currentId = state.profile?.id;
-    const mine = state.requests.filter(item => item.requester_id === currentId);
+    const inPeriod = r => window.det607Period.inRange(r.detail_date);
+    const requests = state.requests.filter(inPeriod), swaps = state.swaps.filter(inPeriod);
+    const badge = byId('#request-count');
+    if (badge) badge.textContent = [...requests,...swaps].filter(r =>
+      r.status === 'OPEN' && (isAdmin() || r.can_accept || r.requester_id === currentId)).length;
+    const mine = requests.filter(item => item.requester_id === currentId);
     // Administrators review the complete request picture; their personal
     // cadet classification must never hide GMC or POC requests. Only regular
     // cadets see the narrowed, self-acceptable queue.
     const available = isAdmin()
-      ? state.requests.filter(item => item.requester_id !== currentId && item.status === 'OPEN')
-      : state.requests.filter(item => item.requester_id !== currentId && item.status === 'OPEN' && item.can_accept);
-    const adminQueue = isSuperAdmin() ? state.requests.filter(item => item.status === 'OPEN') : [];
+      ? requests.filter(item => item.requester_id !== currentId && item.status === 'OPEN')
+      : requests.filter(item => item.requester_id !== currentId && item.status === 'OPEN' && item.can_accept);
+    const adminQueue = isSuperAdmin() ? requests.filter(item => item.status === 'OPEN') : [];
     const section = (title, content, empty) => `<section class="coverage-section"><h3>${title}</h3>${content || `<p class="muted">${empty}</p>`}</section>`;
     const mineHtml = mine.map(item => requestCard(item, item.status === 'OPEN' ? `<button class="secondary" data-coverage-cancel="${item.id}">Cancel request</button>` : '')).join('');
     const availableHtml = available.map(item => requestCard(item, item.can_accept ? `<button class="primary" data-coverage-accept="${item.id}">Accept coverage</button>` : '<span class="tag">Review only</span>')).join('');
     const adminHtml = adminQueue.map(item => requestCard(item, `<button class="secondary" data-coverage-admin="${item.id}">Assign coverage</button>`)).join('');
-    const mySwaps = state.swaps.filter(item => item.requester_id === currentId);
+    const mySwaps = swaps.filter(item => item.requester_id === currentId);
     const swapOffers = isAdmin()
-      ? state.swaps.filter(item => item.requester_id !== currentId && item.status === 'OPEN')
-      : state.swaps.filter(item => item.requester_id !== currentId && item.can_accept);
+      ? swaps.filter(item => item.requester_id !== currentId && item.status === 'OPEN')
+      : swaps.filter(item => item.requester_id !== currentId && item.can_accept);
     const swapCard = (item, action) => `<article class="request-card coverage-request-card"><div class="date-pill">SWAP<small>${text(item.status.replace('_', ' '))}</small></div><div class="card-main"><h3>${text(item.requester_name)} · ${text(dateLabel(item.detail_date))}</h3><p>Offering ${text(kind(item.detail_type))} · ${text(dateLabel(item.detail_date))}. Select one of your own ${text(item.requester_type)} shifts to exchange.</p><p>“${text(item.reason)}”</p></div>${action ? `<div class="card-actions">${action}</div>` : ''}</article>`;
     const mySwapHtml = mySwaps.map(item => swapCard(item, item.status === 'OPEN' ? `<button class="secondary" data-swap-cancel="${item.id}">Cancel swap</button>` : '')).join('');
     const swapOfferHtml = swapOffers.map(item => swapCard(item, item.can_accept ? `<button class="primary" data-swap-accept="${item.id}">Offer a swap</button>` : '<span class="tag">Review only</span>')).join('');
@@ -68,14 +73,10 @@
     state.requests = (coverageResult.data || []).filter(relevant);
     state.swaps = (swapResult.data || []).filter(relevant);
     window.det607CoverageRequests = state.requests;
-    const myId = state.profile?.id;
     window.det607OverviewRequests = [
       ...state.requests.map(r => ({...r, kind:'Coverage'})),
       ...state.swaps.map(r => ({...r, kind:'Swap'}))
     ];
-    const badge = byId('#request-count');
-    if (badge) badge.textContent = window.det607OverviewRequests.filter(r =>
-      r.status === 'OPEN' && (isAdmin() || r.can_accept || r.requester_id === myId)).length;
     renderCoverageRequests();
     window.det607RefreshCadetDashboard?.();
   }
@@ -83,8 +84,9 @@
   async function openNewRequest() {
     const { data: assignments, error } = await window.det607Supabase.rpc('get_my_coverage_eligible_assignments');
     if (error) return toast(error.message);
-    if (!assignments?.length) return toast('You have no current or future assignment that is eligible for a coverage request.');
-    const options = assignments.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
+    const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
+    if (!eligible.length) return toast('No eligible assignments for coverage this month.');
+    const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
     modal(`<p class="eyebrow">COVERAGE REQUEST</p><h2>Request coverage</h2><p class="muted">Only active ${text(state.profile.cadet_type)} cadets without another assignment on that day can accept. Your position remains yours until coverage is accepted or placed by an administrator.</p><div class="form-row"><label>Your assigned flag detail</label><select id="coverage-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="coverage-reason" rows="4" maxlength="500" placeholder="Briefly explain why coverage is needed." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-coverage-request">Post request</button></div>`);
     byId('#save-coverage-request').onclick = async () => {
       const button = byId('#save-coverage-request');
@@ -100,8 +102,9 @@
   async function openSwapRequest() {
     const { data: assignments, error } = await window.det607Supabase.rpc('get_my_swap_eligible_assignments');
     if (error) return toast(error.message);
-    if (!assignments?.length) return toast('You have no current or future assignment that is eligible for a swap request.');
-    const options = assignments.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
+    const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
+    if (!eligible.length) return toast('No eligible assignments for swaps this month.');
+    const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
     modal(`<p class="eyebrow">SHIFT SWAP</p><h2>Offer a shift swap</h2><p class="muted">Only active ${text(state.profile.cadet_type)} cadets can see this request. A volunteer must offer one of their own eligible shifts; both assignments exchange at the same time.</p><div class="form-row"><label>Your shift to offer</label><select id="swap-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="swap-reason" rows="4" maxlength="500" placeholder="Briefly explain why you want to swap." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-swap-request">Post swap</button></div>`);
     byId('#save-swap-request').onclick = async () => { const reason = byId('#swap-reason').value.trim(); if (!reason) return toast('Enter a brief swap reason.'); const button = byId('#save-swap-request'); button.disabled=true; button.textContent='Posting…'; const { data: requestId, error: createError } = await window.det607Supabase.rpc('create_swap_request',{target_assignment_id:byId('#swap-assignment').value,request_reason:reason}); if (createError) { button.disabled=false;button.textContent='Post swap';return toast(createError.message); } await notifyRequest(requestId,'CREATED'); close(); await loadCoverageRequests(); toast('Swap request posted and eligible cadets were emailed.'); };
   }
@@ -160,6 +163,7 @@
     };
   }
 
+  document.addEventListener('det607:period', () => { if (state.profile) renderCoverageRequests(); });
   window.loadCoverageRequests = loadCoverageRequests;
   window.openCoverageRequest = openNewRequest;
   document.addEventListener('det607:profile', event => loadCoverageRequests(event.detail.profile));
