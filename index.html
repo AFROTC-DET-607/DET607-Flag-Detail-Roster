@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261212-semester"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261211-super-admin-reports">
+  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261212-month-range"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261211-super-admin-reports">
 </head>
 <body>
   <div id="session-loading">
@@ -49,15 +49,17 @@
       <label>View semester<select id="view-semester"></select></label>
       <label>Month<input id="period-month" type="month"></label>
       <button type="button" class="secondary" id="period-current">Back to active</button>
+      <form id="overview-range" aria-label="Schedule date range">
+        <label>Start date<input type="date" id="overview-start" required></label>
+        <label>End date<input type="date" id="overview-end" required></label>
+        <button type="submit" class="primary">Apply dates</button>
+        <button type="button" class="secondary" id="overview-reset">Full month</button>
+        <button type="button" class="secondary" id="period-today">This month</button>
+      </form>
     </section>
     <section id="dashboard" class="view active-view">
       <details class="panel counseling-semester-panel" id="counseling-semester-admin" hidden><summary>Manage semesters</summary><div class="panel-title"><div><p class="eyebrow">SUPER ADMIN · WING CHIEF OF STAFF</p><p class="muted">Activation changes the default semester for everyone. Browsing another month does not change it.</p></div><button class="secondary" id="create-counseling-semester" type="button">Add semester</button></div><div class="semester-controls"><label for="active-counseling-semester">Semester to activate</label><select id="active-counseling-semester"><option value="">No semester configured</option></select><button class="secondary" id="activate-counseling-semester" type="button">Activate semester</button><span id="active-semester-summary" class="muted" role="status"></span></div></details>
-      <form id="overview-range" aria-label="Overview date range">
-        <label>Overview start<input type="date" id="overview-start" required></label>
-        <label>Overview end<input type="date" id="overview-end" required></label>
-        <button type="submit" class="primary">Apply dates</button>
-        <button type="button" class="secondary" id="overview-reset">Full month</button>
-      </form>
+
       <div class="notice"><span>◉</span><div><strong>September schedule is open for sign-up.</strong><p>All active cadets were notified at 08:00. Unfilled positions remain available until finalization.</p></div><button data-view-target="open">View open details</button></div>
       <div class="metrics"><article><span>Coverage</span><strong id="coverage-number">0%</strong><small id="coverage-caption">of September positions filled</small><div class="meter"><i id="coverage-meter"></i></div><a data-view-target="schedule">View monthly schedule →</a></article><article><span>Open positions</span><strong id="open-number">0</strong><small>across upcoming details</small><a data-view-target="open">Fill open details →</a></article><article><span>Attendance rate</span><strong>96%</strong><small>this month · 48 of 50 recorded</small><a data-view-target="attendance">View attendance →</a></article><article class="alert-metric"><span>Counseling status</span><strong id="review-number">0</strong><small>records awaiting action or review</small><a data-view-target="counseling">View counseling →</a></article></div>
       <div class="grid two"><section class="panel"><div class="panel-title"><div><p class="eyebrow">TODAY</p><h2 id="today-title">Today</h2></div><button class="text-button" data-view-target="schedule">Full schedule →</button></div><div id="today-details" class="today-details"></div></section><section class="panel"><div class="panel-title"><div><p class="eyebrow">UP NEXT</p><h2>Upcoming flag details</h2></div><button class="text-button" id="view-all-upcoming" type="button">View all upcoming →</button></div><div id="upcoming" class="timeline"></div></section></div>
@@ -78,15 +80,15 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=20260922"></script>
-  <script src="app.js?v=20261212-semester"></script>
-  <script src="period.js?v=20261212-semester"></script>
-  <script src="live-auth.js?v=20261212-semester"></script>
-  <script src="coverage.js?v=20261212-semester"></script>
+  <script src="app.js?v=20261212-month-range"></script>
+  <script src="period.js?v=20261212-month-range"></script>
+  <script src="live-auth.js?v=20261212-month-range"></script>
+  <script src="coverage.js?v=20261212-month-range"></script>
   <script src="roster.js?v=20261212-invitation-status"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
   <script src="audit-log.js?v=20261110-super-admin-audit"></script>
   <script src="assignment-notes.js?v=20261211-super-admin-assignment-notes"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="reports.js?v=20261211-super-admin-reports"></script>
-  <script src="counseling.js?v=20261212-semester"></script>
-  <script src="attendance-live.js?v=20261212-semester"></script>
+  <script src="counseling.js?v=20261212-month-range"></script>
+  <script src="attendance-live.js?v=20261212-month-range"></script>
 </body></html>

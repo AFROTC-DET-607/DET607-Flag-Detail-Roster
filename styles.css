@@ -349,3 +349,13 @@
 #counseling-semester-admin summary {cursor:pointer; color:#11629f; font-weight:700}
 #counseling-semester-admin[open] summary {margin-bottom:14px}
 #schedule-month[hidden],#open-month[hidden]{display:none!important}
+
+#operations-period #overview-range {
+  flex:1 0 100%; margin:0; padding-top:12px; border-top:1px solid #c9ddeb;
+}
+#overview-range button {min-height:44px}
+@media(max-width:650px) {
+  #operations-period #overview-range {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #overview-range button[type=submit] {grid-column:1/-1}
+  #operations-period #overview-range input {box-sizing:border-box; min-width:0; padding:6px}
+}

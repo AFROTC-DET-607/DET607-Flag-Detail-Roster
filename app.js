@@ -81,19 +81,6 @@ function resetOverview() {
   $('#overview-end').setCustomValidity('');
   renderDashboard();
 }
-$('#overview-range').onsubmit = event => {
-  event.preventDefault();
-  const start = $('#overview-start').value, end = $('#overview-end').value;
-  if (start > end) {
-    $('#overview-end').setCustomValidity('End date must be on or after the start date.');
-    return $('#overview-end').reportValidity();
-  }
-  overviewRange = {start,end};
-  renderDashboard();
-};
-$('#overview-range').oninput = () => $('#overview-end').setCustomValidity('');
-$('#overview-reset').onclick = resetOverview;
-
 function overviewDialog(title, rows, action) {
   modal(`<p class="eyebrow">OVERVIEW</p><h2>${title}</h2><p class="muted">${overviewRange.start} through ${overviewRange.end}</p>
     <div class="overview-list">${rows.map((row,i) => `<button class="secondary" type="button" data-overview-row="${i}">${escapeRosterText(row)}</button>`).join('') || '<p>No matching records.</p>'}</div>

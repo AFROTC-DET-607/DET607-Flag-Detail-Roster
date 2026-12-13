@@ -289,7 +289,7 @@ function renderCalendar() {
     const iso = `${selectedMonth}-${String(day).padStart(2, '0')}`;
     const weekday = date.toLocaleDateString('en-US', { weekday: 'long' });
     if (!window.det607Period.inRange(iso)) {
-      cells.push(`<div class="cal-day past-day"><div class="cal-date">${day}</div><small>Outside semester</small></div>`);
+      cells.push(`<div class="cal-day past-day"><div class="cal-date">${day}</div><small>Outside date range</small></div>`);
       continue;
     }
     const details = monthDetails.filter(detail => detail.date === iso);
@@ -322,7 +322,7 @@ function renderCalendar() {
   const summary = document.querySelector('#monthly-roster-summary');
   if (!summary) return;
   if (!monthDetails.length) {
-    summary.innerHTML = '<p class="muted">No published schedule exists for this month. Select a month and use Publish schedule to create the weekday details.</p>';
+    summary.innerHTML = '<p class="muted">No published details in this date range. Choose Full month to see the entire month.</p>';
     return;
   }
   const renderedBlockedDates = new Set();
@@ -364,7 +364,7 @@ function renderOpen() {
   const today = easternDateKey(), clock = overviewClock();
   const vacancies = publishedForMonth.filter(detail => !detail.blocked && upcomingDetail(detail,today,clock) && openPositions(detail));
   if (!publishedForMonth.length) {
-    board.innerHTML = `<p class="muted">No published schedule exists for ${escapeRosterText(monthLabel)}.</p>`;
+    board.innerHTML = `<p class="muted">No published details in the selected dates for ${escapeRosterText(monthLabel)}.</p>`;
     return;
   }
   if (!vacancies.length) {
@@ -1037,7 +1037,7 @@ document.querySelector('#publish').onclick = publishCurrentMonth;
 function resetSelectedMonthSchedule() {
   const monthKey = scheduleMonthValue();
   const full = overviewMonth(monthKey+'-01'), range = window.det607Period.range;
-  if (!range || range.start !== full.start || range.end !== full.end) return toast('Reset affects the entire month. Switch to Browse by month to review all dates first.');
+  if (!range || range.start !== full.start || range.end !== full.end) return toast('Reset affects the entire month. Choose Full month in Browse by month to review all dates first.');
   const monthLabel = new Date(`${monthKey}-01T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   modal(`<p class="eyebrow">SUPER ADMIN RESET</p><h2>Reset ${escapeRosterText(monthLabel)}?</h2><p>This clears every GMC and POC assignment for this month, cancels month-specific scheduled notifications, and returns the schedule to draft. Blocked dates and time exceptions are kept. You can publish the month again afterwards.</p><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary danger-action" id="confirm-month-reset">Reset month</button></div>`);
   document.querySelector('#confirm-month-reset').onclick = async () => {
