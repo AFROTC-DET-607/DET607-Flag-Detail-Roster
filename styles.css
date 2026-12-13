@@ -359,3 +359,14 @@
   #overview-range button[type=submit] {grid-column:1/-1}
   #operations-period #overview-range input {box-sizing:border-box; min-width:0; padding:6px}
 }
+
+/* Keep each save result beside its own roster choice, even on narrow screens. */
+.roster-choice {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; margin:7px 0}
+.roster-choice .roster-slot {min-width:0; margin:0}
+.roster-state {font:700 12px Manrope,sans-serif; min-width:68px; padding:5px 6px; text-align:center; border-radius:5px; color:#465968; background:#edf2f6}
+.roster-state[data-state="Saved"] {background:#def5eb; color:#086344}
+.roster-state[data-state="Unsaved"] {background:#fff1cc; color:#805000}
+.roster-state[data-state="Saving"] {background:#e2f1ff; color:#12538a}
+.roster-state[data-state="Not saved"] {background:#ffebe9; color:#932821}
+.roster-feedback {grid-column:1/-1; color:#922b24; overflow-wrap:anywhere}
+.roster-result,.placement-result {padding:12px; border-left:3px solid var(--blue); background:#eef6fd; font-size:13px; overflow-wrap:anywhere}

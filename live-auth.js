@@ -487,16 +487,7 @@ async function assignCadetFromWorkload(cadetId) {
     if (!noteReview.canSubmit()) return toast('Review and acknowledge any availability note before assigning.');
     const detailId = document.querySelector('#workload-placement-detail').value;
     const detail = data.details.find(item => item.id === detailId);
-    noteReview.setBusy(true); button.textContent = 'Assigning…';
-    const { error } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadet.id });
-    if (error) { button.textContent = 'Assign shift'; noteReview.setBusy(false); return toast(error.message); }
-    try {
-      await sendAssignmentNotification(cadet.id, detail);
-    } catch (notificationError) { console.error('Assignment saved but notification failed.', notificationError); }
-    close();
-    const { data: { session } } = await supabaseClient.auth.getSession();
-    await applySession(session);
-    toast(`${cadet.full_name} was assigned to the selected shift.`);
+    await savePlacement(button, noteReview, cadet, detail, 'super_admin_assign_detail');
   };
 }
 
@@ -505,6 +496,83 @@ async function deliverNotification(payload) {
   if (error) throw error;
   if (!result?.ok) throw new Error(result?.error || 'Notification could not be sent');
   return result;
+}
+
+async function refreshAfterAssignment() {
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  workloadReportKey = '';
+  await applySession(session);
+}
+
+// Single-member placement dialogs keep a receipt until the admin closes it.
+async function savePlacement(button, review, cadet, detail, rpc, action) {
+  const panel = button.closest('#modal-content');
+  const controls = [...panel.querySelectorAll('select')];
+  const disabled = controls.map(control=>control.disabled);
+  const status = panel.querySelector('.placement-result') || document.createElement('p');
+  status.className = 'placement-result';
+  status.setAttribute('role','status');
+  button.parentElement.before(status);
+  status.textContent = 'Saving assignment...';
+  review.setBusy(true);
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    const { error } = await supabaseClient.rpc(rpc, {target_detail_id:detail.id, target_cadet_id:cadet.id});
+    if (error) throw error;
+  } catch (error) {
+    status.textContent = 'Not saved: ' + error.message;
+    controls.forEach((control,i) => { control.disabled = disabled[i]; });
+    review.setBusy(false);
+    return;
+  }
+  const notification = sendAssignmentNotification(cadet.id, detail, action);
+  if (button.isConnected && document.querySelector('#modal').classList.contains('show')) {
+    modal('<div class="placement-result" role="status"><h2>Assignment saved</h2><p></p><small>Sending notification...</small></div><div class="modal-actions"><button type="button" class="primary" data-dismiss-portal-modal>Close</button></div>');
+    const receipt = panel.querySelector('.placement-result');
+    receipt.querySelector('p').textContent = cadet.full_name + ' - ' + weekdayDetailDate(detail.date) + ' - ' + detail.type + ' - Report ' + detail.report;
+    const message = receipt.querySelector('small');
+    notification.then(() => { message.textContent = ''; },
+      () => { message.textContent = 'Saved, but email delivery could not be confirmed.'; });
+  } else {
+    notification.catch(() => toast('Saved. Email delivery could not be confirmed.'));
+  }
+  await refreshAfterAssignment();
+}
+
+function pendingRosterSlots(slots) {
+  return slots.filter(slot => slot.value && slot.value !== slot.dataset.currentCadetId);
+}
+
+async function saveRosterSlots(slots, detail, onStatus, onSaved) {
+  // Capture the choices before awaiting. A successful row becomes the baseline for retries.
+  const changes = pendingRosterSlots(slots).map(slot => ({
+    slot, member:slot.value, previous:slot.dataset.currentCadetId
+  }));
+  let saved = 0;
+  for (const {slot, member, previous} of changes) {
+    onStatus(slot,'Saving');
+    try {
+      const {error} = previous
+        ? await supabaseClient.rpc('super_admin_replace_detail_assignment', {target_detail_id:detail.id,current_cadet_id:previous,replacement_cadet_id:member})
+        : await supabaseClient.rpc('admin_assign_detail', {target_detail_id:detail.id,target_cadet_id:member});
+      if (error) throw error;
+    } catch (error) {
+      onStatus(slot,'Not saved',error.message);
+      continue;
+    }
+    saved++;
+    slot.dataset.currentCadetId = member;
+    onStatus(slot,'Saved');
+    onSaved(member,previous);
+    const notices = [sendAssignmentNotification(member,detail)];
+    if (previous) notices.push(deliverNotification({recipientId:previous,eventType:'ASSIGNMENT_UPDATED',entityType:'DETAIL',entityId:detail.id,
+      subject:'DET 607 Flag Detail assignment updated - '+detail.type+', '+emailDetailDate(detail.date),
+      html:'<p>You are no longer assigned to '+detail.type+' on <strong>'+emailDetailDate(detail.date)+'</strong>.</p>'}));
+    Promise.allSettled(notices).then(results=>{
+      if (results.some(result=>result.status==='rejected')) onStatus(slot,'Email warning',member);
+    });
+  }
+  return saved;
 }
 
 window.detailModal = async id => {
@@ -530,14 +598,14 @@ window.detailModal = async id => {
     try { shiftCounts = await monthlyShiftCounts(detail.date); }
     catch (countError) { return toast(`Could not load monthly shift counts: ${countError.message}`); }
   }
-  const options = (cadets, label, selectedId = '') => `<option value="">${label}</option>${cadets.map(cadet => `<option value="${cadet.id}" ${cadet.id === selectedId ? 'selected' : ''}>${escapeRosterText(cadet.full_name)} (${shiftCounts.get(cadet.id) || 0})</option>`).join('')}`;
+  const options = (cadets, label, selectedId = '', currentName = '') => `<option value="">${label}</option>${selectedId && !cadets.some(c=>c.id===selectedId) ? `<option value="${selectedId}" selected>${escapeRosterText(currentName)}</option>` : ''}${cadets.map(cadet => `<option value="${cadet.id}" ${cadet.id === selectedId ? 'selected' : ''}>${escapeRosterText(cadet.full_name)} (${shiftCounts.get(cadet.id) || 0})</option>`).join('')}`;
   const roster = detail.cadets.map((name, index) => {
     if (!name) return staff ? `<select class="detail-row roster-slot inline-assignment" data-position="GMC"><option value="">Open GMC position ${index + 1}</option>${options(gmcs, 'Select GMC cadet').replace(/^<option[^>]*>.*?<\/option>/, '')}</select>` : `<div class="detail-row roster-slot open-slot"><span>Open GMC position ${index + 1}</span></div>`;
-    if (superAdmin && detail.cadetIds?.[index]) return `<select class="detail-row roster-slot inline-replacement" data-current-cadet-id="${detail.cadetIds[index]}">${options(gmcs, 'Select GMC cadet', detail.cadetIds[index])}</select>`;
+    if (superAdmin && detail.cadetIds?.[index]) return `<select class="detail-row roster-slot inline-replacement" data-current-cadet-id="${detail.cadetIds[index]}">${options(gmcs, 'Select GMC cadet', detail.cadetIds[index], name)}</select>`;
     return `<div class="detail-row roster-slot"><span>${escapeRosterText(name)}</span></div>`;
   }).join('');
-  const poc = detail.poc ? (superAdmin && detail.pocId ? `<select class="detail-row roster-slot inline-replacement" data-current-cadet-id="${detail.pocId}">${options(pocs, 'Select POC cadet', detail.pocId)}</select>` : `<div class="detail-row roster-slot"><span>${escapeRosterText(detail.poc)}</span></div>`) : staff ? `<select class="detail-row roster-slot inline-assignment" data-position="POC"><option value="">Open POC lead position</option>${options(pocs, 'Select POC cadet').replace(/^<option[^>]*>.*?<\/option>/, '')}</select>` : `<div class="detail-row roster-slot open-slot"><span>Open POC lead position</span></div>`;
-  modal(`<p class="eyebrow">${weekdayDetailDate(detail.date)} · ${detail.type}</p><h2>${detail.type} flag detail</h2><p>Report ${detail.report}; ceremony ${detail.time}.</p><div class="form-row"><label>GMC roster (${detail.cadets.filter(Boolean).length}/3)</label>${roster}</div><div class="form-row"><label>POC lead</label>${poc}</div>${staff ? '<div id="detail-assignment-note-review" class="assignment-note-review"></div>' : ''}<div class="modal-actions">${staff ? '<button class="secondary" id="detail-edit-times">Edit times</button><button class="primary" id="save-staff-assignments" disabled>Assign selected</button>' : '<button class="primary" id="detail-signup">Select shift</button>'}</div>`);
+  const poc = detail.poc ? (superAdmin && detail.pocId ? `<select class="detail-row roster-slot inline-replacement" data-current-cadet-id="${detail.pocId}">${options(pocs, 'Select POC cadet', detail.pocId, detail.poc)}</select>` : `<div class="detail-row roster-slot"><span>${escapeRosterText(detail.poc)}</span></div>`) : staff ? `<select class="detail-row roster-slot inline-assignment" data-position="POC"><option value="">Open POC lead position</option>${options(pocs, 'Select POC cadet').replace(/^<option[^>]*>.*?<\/option>/, '')}</select>` : `<div class="detail-row roster-slot open-slot"><span>Open POC lead position</span></div>`;
+  modal(`<p class="eyebrow">${weekdayDetailDate(detail.date)} · ${detail.type}</p><h2>${detail.type} flag detail</h2><p>Report ${detail.report}; ceremony ${detail.time}.</p><div class="form-row"><label id="roster-total">GMC roster (${detail.cadets.filter(Boolean).length}/3)</label>${roster}</div><div class="form-row"><label>POC lead</label>${poc}</div>${staff ? '<div class="roster-result" role="status" hidden></div><div id="detail-assignment-note-review" class="assignment-note-review"></div>' : ''}<div class="modal-actions">${staff ? '<button class="secondary" id="detail-edit-times">Edit times</button><button class="primary" id="save-staff-assignments" disabled>Assign selected</button>' : '<button class="primary" id="detail-signup">Select shift</button>'}</div>`);
   const detailDialog = document.querySelector('#modal-content');
   const reportLine = detailDialog?.querySelector('h2')?.nextElementSibling;
   if (detail.attentionNote && reportLine) {
@@ -559,45 +627,100 @@ window.detailModal = async id => {
     document.querySelector('#detail-edit-times').onclick = () => openDetailTimeEditor(detail);
     const saveButton = document.querySelector('#save-staff-assignments');
     const rosterCandidates = new Map([...gmcs, ...pocs].map(cadet => [cadet.id, cadet]));
-    const assignmentReview = bindAssignmentNoteReview({
-      container: document.querySelector('#detail-assignment-note-review'),
-      button: saveButton,
-      getAssignments: () => {
-        const selected = [...document.querySelectorAll('.inline-assignment')].map(select => select.value).filter(Boolean);
-        const replacements = [...document.querySelectorAll('.inline-replacement')].filter(select => select.value && select.value !== select.dataset.currentCadetId).map(select => select.value);
-        return [...new Set([...selected, ...replacements])].map(id => ({ id, name: rosterCandidates.get(id)?.full_name || 'Selected member' }));
+    const slots = [...detailDialog.querySelectorAll('.inline-assignment, .inline-replacement')];
+    const result = detailDialog.querySelector('.roster-result');
+    const total = detailDialog.querySelector('#roster-total');
+    const initialCount = detail.cadets.filter(Boolean).length;
+    for (const row of detailDialog.querySelectorAll('div.roster-slot:not(.open-slot)')) {
+      const badge = document.createElement('span');
+      badge.className = 'roster-state';
+      badge.dataset.state = badge.textContent = 'Saved';
+      row.append(badge);
+    }
+    const badges = new Map();
+    const warnings = new Set();
+    const name = id => rosterCandidates.get(id)?.full_name || 'Selected member';
+    const status = (slot, label, message) => {
+      if (label === 'Email warning') {
+        if (slot.dataset.currentCadetId !== message) return;
+        warnings.add(message);
+        if (slot.value !== message) return;
+        label = 'Saved';
+        message = '';
       }
+      const {badge,info} = badges.get(slot);
+      badge.textContent = label;
+      badge.dataset.state = label;
+      info.textContent = message || (label==='Saved' && warnings.has(slot.value) ? 'Saved. Email delivery could not be confirmed.' : '');
+      info.hidden = !info.textContent;
+    };
+    const review = bindAssignmentNoteReview({
+      container: detailDialog.querySelector('#detail-assignment-note-review'), button:saveButton,
+      getAssignments: () => pendingRosterSlots(slots).map(slot=>({id:slot.value,name:name(slot.value)}))
     });
-    document.querySelectorAll('.inline-assignment, .inline-replacement').forEach(select => select.onchange = () => assignmentReview.refresh());
-    assignmentReview.refresh();
-    saveButton.onclick = async () => {
-      if (!assignmentReview.canSubmit()) return toast('Review and acknowledge any availability note before assigning.');
-      const newAssignments = [...document.querySelectorAll('.inline-assignment')].map(select => select.value).filter(Boolean);
-      const replacements = [...document.querySelectorAll('.inline-replacement')].map(select => ({ currentCadetId: select.dataset.currentCadetId, replacementId: select.value })).filter(item => item.replacementId && item.replacementId !== item.currentCadetId);
-      if (!newAssignments.length && !replacements.length) return;
-      assignmentReview.setBusy(true); saveButton.textContent = 'Assigning…';
-      let completed = 0;
-      try {
-        for (const cadetId of newAssignments) {
-          const { error: assignError } = await supabaseClient.rpc('admin_assign_detail', { target_detail_id: detail.id, target_cadet_id: cadetId });
-          if (assignError) throw assignError;
-          completed += 1;
-          await sendAssignmentNotification(cadetId, detail);
+    const fixed = superAdmin ? [] : [...(detail.cadetIds || []),detail.pocId];
+    const updateOptions = () => {
+      const reserved = new Set([...fixed,...slots.flatMap(slot=>[slot.value,slot.dataset.currentCadetId])].filter(Boolean));
+      for (const slot of slots) {
+        for (const option of slot.options) {
+          if (!option.value) continue;
+          option.disabled = reserved.has(option.value) && option.value!==slot.dataset.currentCadetId && option.value!==slot.value;
+          if (rosterCandidates.has(option.value)) option.textContent = name(option.value)+' ('+(shiftCounts.get(option.value)||0)+')';
         }
-        for (const { currentCadetId, replacementId } of replacements) {
-          const { error: replacementError } = await supabaseClient.rpc('super_admin_replace_detail_assignment', { target_detail_id: detail.id, current_cadet_id: currentCadetId, replacement_cadet_id: replacementId });
-          if (replacementError) throw replacementError;
-          completed += 1;
-          await deliverNotification({ recipientId: currentCadetId, eventType: 'ASSIGNMENT_UPDATED', entityType: 'DETAIL', entityId: detail.id, subject: `DET 607 Flag Detail assignment updated — ${detail.type}, ${emailDetailDate(detail.date)}`, html: `<p>You are no longer assigned to ${detail.type} on <strong>${emailDetailDate(detail.date)}</strong>.</p>` });
-          await sendAssignmentNotification(replacementId, detail);
-        }
-      } catch (saveError) {
-        toast(`${completed ? `${completed} assignment(s) saved. ` : ''}${saveError.message}`);
       }
-      const { data: { session } } = await supabaseClient.auth.getSession();
-      await applySession(session);
-      await detailModal(detail.id);
-      if (completed) toast(`${completed} roster assignment${completed === 1 ? '' : 's'} saved.`);
+    };
+    for (const slot of slots) {
+      const row = document.createElement('div'), badge = document.createElement('span'), info = document.createElement('small');
+      row.className = 'roster-choice';
+      badge.className = 'roster-state';
+      badge.setAttribute('role','status');
+      info.className = 'roster-feedback';
+      slot.before(row);
+      row.append(slot,badge,info);
+      badges.set(slot,{badge,info});
+      slot.setAttribute('aria-label',slot.options[0].textContent);
+
+      const display = () => status(slot,!slot.value?'Open':slot.value===slot.dataset.currentCadetId?'Saved':'Unsaved');
+      display();
+      slot.onchange = () => {
+        if (!slot.value && slot.dataset.currentCadetId) slot.value = slot.dataset.currentCadetId;
+        result.hidden = true;
+        display();
+        updateOptions();
+        review.refresh();
+      };
+    }
+    updateOptions();
+    review.refresh();
+    saveButton.onclick = async () => {
+      if (!review.canSubmit()) return;
+      review.setBusy(true);
+      saveButton.textContent = 'Saving...';
+      slots.forEach(slot=>{ slot.disabled = true; });
+      const editors = [...detailDialog.querySelectorAll('.modal-actions .secondary')];
+      editors.forEach(button=>{ button.disabled = true; });
+      result.hidden = false;
+      result.textContent = 'Saving selected assignments...';
+      try {
+        const saved = await saveRosterSlots(slots,detail,status,(member,previous)=>{
+          shiftCounts.set(member,(shiftCounts.get(member)||0)+1);
+          if (previous) shiftCounts.set(previous,Math.max(0,(shiftCounts.get(previous)||0)-1));
+          const count = slots.filter(s=>s.dataset.position==='GMC' && s.dataset.currentCadetId).length;
+          total.textContent = 'GMC roster ('+(initialCount+count)+'/3)';
+          updateOptions();
+        });
+        const remaining = pendingRosterSlots(slots).length;
+        result.textContent = saved+' assignment'+(saved===1?'':'s')+' saved. '+(remaining?remaining+' not saved. Check the marked rows above.':'You can continue assigning or close this roster.');
+        if (saved) await refreshAfterAssignment();
+      } catch (error) {
+        result.textContent += ' Refresh the page to verify the roster. '+error.message;
+      } finally {
+        slots.forEach(slot=>{ slot.disabled = !superAdmin && !!slot.dataset.currentCadetId; });
+        editors.forEach(button=>{ button.disabled = false; });
+        saveButton.textContent = 'Assign selected';
+        review.refresh();
+        review.setBusy(false);
+      }
     };
   }
 };
@@ -626,11 +749,7 @@ async function openAdminPlacement(detail, requestedPosition = null) {
     const cadetId = staffCadetSelect.value;
     if (!cadetId) return toast('There is no eligible cadet available for this position.');
     const cadet = cadets.find(item => item.id === cadetId);
-    assignmentReview.setBusy(true); staffAssignButton.textContent = 'Assigning…';
-    const { error: assignError } = await supabaseClient.rpc('admin_assign_detail', { target_detail_id: detail.id, target_cadet_id: cadetId });
-    if (assignError) { staffAssignButton.textContent = 'Assign'; assignmentReview.setBusy(false); return toast(assignError.message); }
-    await sendAssignmentNotification(cadetId, detail);
-    close(); const { data: { session } } = await supabaseClient.auth.getSession(); await applySession(session); toast(`${cadet.full_name} assigned.`);
+    await savePlacement(staffAssignButton, assignmentReview, cadet, detail, 'admin_assign_detail');
   };
 }
 
@@ -1082,11 +1201,7 @@ async function openSuperAdminPlacement() {
     const cadetId = document.querySelector('#placement-cadet').value;
     const cadet = eligibleCadets.find(item => item.id === cadetId);
     const detail = data.details.find(item => item.id === detailId);
-    noteReview.setBusy(true); placementButton.textContent = 'Placing…';
-    const { error: placementError } = await supabaseClient.rpc('super_admin_assign_detail', { target_detail_id: detailId, target_cadet_id: cadetId });
-    if (placementError) { placementButton.textContent = 'Place cadet'; noteReview.setBusy(false); return toast(placementError.message); }
-    await sendAssignmentNotification(cadetId, detail, 'placed');
-    close(); const { data: { session } } = await supabaseClient.auth.getSession(); await applySession(session); toast(`${cadet?.full_name || 'Cadet'} was placed on the detail.`);
+    await savePlacement(placementButton, noteReview, cadet, detail, 'super_admin_assign_detail', 'placed');
   };
 }
 
