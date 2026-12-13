@@ -121,6 +121,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
 
   async function loadCases() {
     if (!state.profile || !window.det607Supabase) return;
+    state.loadFailed = false;
     state.loading = true;
     renderCases();
     try {
@@ -133,6 +134,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       if (error) throw error;
       state.cases = data || [];
     } catch (error) {
+      state.loadFailed = true;
       state.cases = [];
       $('#case-list').innerHTML = `<p class="muted">Counseling records could not load: ${escapeHtml(error.message)}</p>`;
     } finally {
@@ -158,9 +160,13 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     if (!list || !state.profile) return;
     const count = $('#case-count');
     if (count) count.textContent = String(state.cases.length);
-    const pendingCount = state.cases.filter(item => ['AWAITING_CADET_SIGNATURE', 'SIGNED_AWAITING_REVIEW', 'DISPUTED_AWAITING_REVIEW'].includes(item.status)).length;
-    const dashboardReview = $('#review-number');
-    if (dashboardReview) dashboardReview.textContent = String(pendingCount);
+    window.det607OverviewCases = state.loading ? undefined : state.loadFailed ? null :
+      state.cases.map(item => ({
+        date: assignmentFor(item.assignment_id)?.detail_date || easternDateKey(new Date(item.created_at)),
+        status: item.status, name: cadetName(item), open: () => openCase(item.id)
+      }));
+    window.det607RenderOrganizationDashboard?.();
+    if (state.loadFailed) return;
     const newCase = $('#new-case');
     if (newCase) newCase.hidden = !isStaff();
     const generatedCase = $('#generate-no-show-case');
@@ -446,6 +452,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     $('#create-counseling-semester').onclick = createSemesterForm;
     $('#activate-counseling-semester').onclick = activateSemester;
     window.renderCases = renderCases;
+    window.det607ReloadCases = loadCases;
     loadCases();
   });
   document.addEventListener('det607:no-show-confirmed', event => {

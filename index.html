@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261212-session-loading"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261211-super-admin-reports">
+  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261212-overview-range"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261211-super-admin-reports">
 </head>
 <body>
   <div id="session-loading">
@@ -45,6 +45,12 @@
     <header><div><p class="eyebrow">FLAG DETAIL OPERATIONS</p><h1 id="page-title">Good morning, Maj. Reynolds.</h1><p class="muted" id="today-label"></p></div><div class="header-actions"><button class="icon-button" id="show-notifications" aria-label="Notifications">⌁<i id="notification-dot"></i></button><button class="secondary" id="update-logo" hidden>Update logo</button><button class="secondary" id="set-availability" type="button" hidden>Report availability note</button><button class="secondary" id="block-date">Block date</button><button class="primary" id="publish">Publish schedule</button></div></header>
     <section class="important-information" id="important-information" aria-labelledby="important-information-title"><button class="important-banner" id="important-information-toggle" type="button" aria-expanded="false" aria-controls="important-information-content"><span>IMPORTANT INFORMATION</span><b>View details ▾</b></button><div id="important-information-content" hidden><div class="important-information-heading"><div><p class="eyebrow">IMPORTANT INFORMATION</p><h2 id="important-information-title">Flag detail expectations</h2></div><button class="secondary" id="edit-important-contact" hidden>Edit information</button></div><div class="important-information-grid"><p><strong id="important-reveille-title">Reveille · 08:30</strong><span id="important-reveille-message">Report by 08:25 in the Detachment Lounge.</span></p><p><strong id="important-retreat-title">Retreat · 15:30</strong><span id="important-retreat-message">Report by 15:25 in the Detachment Lounge.</span></p><p><strong>Dress and appearance</strong><span id="important-dress-message">Comply with DET 607 and AFI 36-2903 Dress and Appearance Standards during Flag Detail.</span></p><p><strong>Coverage responsibility</strong><span id="important-coverage-message">You are responsible for finding a replacement if you cannot attend your scheduled slot.</span></p><p><strong>Missed details</strong><span id="important-missed-message">Without coverage: verbal counseling for the first absence, written counseling for the second, and cadre counseling for further absences.</span></p></div><p class="important-contact" id="important-contact">Contact <strong id="important-contact-name">C/Lt Col Fuller</strong> with questions or concerns at <a id="important-contact-email" href="mailto:tfuller8@broncos.uncfsu.edu">tfuller8@broncos.uncfsu.edu</a><span id="important-contact-discord"> or on Discord (pocsfinest_27028)</span>.</p><p class="important-note" id="important-note">Follow the time shown on your published shift if the schedule lists an exception.</p></div></section>
     <section id="dashboard" class="view active-view">
+      <form id="overview-range" aria-label="Overview date range">
+        <label>Start date<input type="date" id="overview-start" required></label>
+        <label>End date<input type="date" id="overview-end" required></label>
+        <button type="submit" class="primary">Apply dates</button>
+        <button type="button" class="secondary" id="overview-reset">This month</button>
+      </form>
       <div class="notice"><span>◉</span><div><strong>September schedule is open for sign-up.</strong><p>All active cadets were notified at 08:00. Unfilled positions remain available until finalization.</p></div><button data-view-target="open">View open details</button></div>
       <div class="metrics"><article><span>Coverage</span><strong id="coverage-number">0%</strong><small id="coverage-caption">of September positions filled</small><div class="meter"><i id="coverage-meter"></i></div><a data-view-target="schedule">View monthly schedule →</a></article><article><span>Open positions</span><strong id="open-number">0</strong><small>across upcoming details</small><a data-view-target="open">Fill open details →</a></article><article><span>Attendance rate</span><strong>96%</strong><small>this month · 48 of 50 recorded</small><a data-view-target="attendance">View attendance →</a></article><article class="alert-metric"><span>Counseling status</span><strong id="review-number">0</strong><small>records awaiting action or review</small><a data-view-target="counseling">View counseling →</a></article></div>
       <div class="grid two"><section class="panel"><div class="panel-title"><div><p class="eyebrow">TODAY</p><h2 id="today-title">Today</h2></div><button class="text-button" data-view-target="schedule">Full schedule →</button></div><div id="today-details" class="today-details"></div></section><section class="panel"><div class="panel-title"><div><p class="eyebrow">UP NEXT</p><h2>Upcoming flag details</h2></div><button class="text-button" id="view-all-upcoming" type="button">View all upcoming →</button></div><div id="upcoming" class="timeline"></div></section></div>
@@ -65,14 +71,14 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=20260922"></script>
-  <script src="app.js?v=20261211-super-admin-report-center"></script>
-  <script src="live-auth.js?v=20261212-session-loading"></script>
-  <script src="coverage.js?v=20261015-login-fix"></script>
+  <script src="app.js?v=20261212-overview-range"></script>
+  <script src="live-auth.js?v=20261212-overview-range"></script>
+  <script src="coverage.js?v=20261212-overview-range"></script>
   <script src="roster.js?v=20261212-invitation-status"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
   <script src="audit-log.js?v=20261110-super-admin-audit"></script>
   <script src="assignment-notes.js?v=20261211-super-admin-assignment-notes"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="reports.js?v=20261211-super-admin-reports"></script>
-  <script src="counseling.js?v=20261212-visible-close"></script>
-  <script src="attendance-live.js?v=20261211-null-safe-profile-load"></script>
+  <script src="counseling.js?v=20261212-overview-range"></script>
+  <script src="attendance-live.js?v=20261212-overview-range"></script>
 </body></html>

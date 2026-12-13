@@ -309,3 +309,15 @@
 @media (prefers-reduced-motion: reduce) {
   #session-loading [role=status]::before { animation: none; }
 }
+
+#overview-range { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-bottom:20px }
+#overview-range label { display:grid; gap:5px; font-weight:600; font-size:13px; min-width:0 }
+#overview-range input { width:100%; min-width:0; min-height:44px }
+.overview-list { display:grid; gap:8px; max-height:48vh; max-height:48dvh; overflow:auto; margin-top:16px }
+.overview-list button.secondary { text-align:left; white-space:normal; justify-content:start; overflow-wrap:anywhere }
+#dashboard .metrics a[hidden], #dashboard .meter[hidden] { display:none!important }
+@media(max-width:600px) {
+  #overview-range { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  #overview-range input { font-size:16px; padding:6px }
+  #overview-range button { padding:10px 6px }
+}
