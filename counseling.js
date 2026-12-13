@@ -17,6 +17,25 @@ a. A second unexcused absence this semester will result in a formal written coun
 b. A second unexcused absence also requires an in-person meeting with the Flag Detail POC or Chief of Staff and results in priority manual assignment on next month's schedule.
 
 Accountability Rule: Submitting a swap or coverage request does not relieve you of duty. You remain personally responsible for the shift and must secure your own replacement until another cadet officially accepts and fills the slot.`;
+  function noticeMarkup(item) {
+    const original = item.drafted_text || '';
+    const panel = text => '<div class="counseling-template">' + escapeHtml(text) + '</div>';
+    if (item.stage !== 1 || item.counseling_kind !== 'FLAG_DETAIL_NO_SHOW' || item.status === 'VOIDED') {
+      return panel(original);
+    }
+    const normalized = original.replace(/\r\n?/g, '\n').trim();
+    const start = normalized.search(/(?:^|\n)[ \t]*1\.\s*Summary of Counseling\s*:/i);
+    const heading = start < 0 ? '' : normalized.slice(0, start).trimEnd();
+    const updated = [heading, currentStageOneGuidance].filter(Boolean).join('\n\n');
+    if (!item.signed_at && ['DRAFT', 'AWAITING_CADET_SIGNATURE'].includes(item.status)) {
+      return panel(updated);
+    }
+    if (!item.signed_at || normalized === updated || !normalized) return panel(original);
+    return '<details class="original-notice"><summary style="cursor:pointer;color:var(--blue);padding:10px 0"><strong>View original signed notice</strong></summary>' +
+      panel(original) + '</details><p><strong>Current Stage 1 guidance</strong></p>' +
+      '<p>This guidance was updated after signature. The original signed notice remains on file for review.</p>' +
+      panel(currentStageOneGuidance);
+  }
   const isStaff = () => {
     const profile = state.profile;
     return profile && (profile.cadet_type === 'POC' || ['ADMIN', 'SUPER_ADMIN'].includes(profile.admin_level));
@@ -162,7 +181,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     if (!state.cases.length) { list.innerHTML = '<p class="muted">No counseling records are available for your account.</p>'; return; }
     list.innerHTML = state.cases.map(item => {
       const assignment = assignmentFor(item.assignment_id);
-      const tags = [item.reason, item.cadet_dispute ? 'Disputed' : '', item.signed_at ? 'Cadet signed' : ''].filter(Boolean);
+      const tags = [item.stage ? 'Stage ' + item.stage : '', item.reason, item.cadet_dispute ? 'Disputed' : '', item.signed_at ? 'Cadet signed' : ''].filter(Boolean);
       return `<article class="case-card"><div class="date-pill">CASE<small>${escapeHtml(formatStatus(item.status))}</small></div><div class="card-main"><h3>${escapeHtml(cadetName(item))} · ${escapeHtml(assignmentLabel(assignment))}</h3><p>${item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW' ? 'Open to read the Stage 1 verbal counseling notice.' : escapeHtml(item.facts)}</p><div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div></div><div class="card-actions"><button class="secondary" data-live-case="${item.id}">Open</button></div></article>`;
     }).join('');
     list.querySelectorAll('[data-live-case]').forEach(button => button.addEventListener('click', () => openCase(button.dataset.liveCase)));
@@ -321,13 +340,8 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
     const semester = state.semesters.find(value => value.id === item.semester_id);
     const isVerbalWarning = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW';
-    let notice = item.drafted_text || '';
-    if (isVerbalWarning && !item.signed_at) {
-      const heading = notice.split(/(?:^|\n)1\. Summary of Counseling:/, 1)[0].trimEnd();
-      notice = [heading, currentStageOneGuidance].filter(Boolean).join('\n\n');
-    }
-    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p><div class="counseling-template">${escapeHtml(notice)}</div>` : '';
-    const extraFields = isVerbalWarning && notice ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
+    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p>${noticeMarkup(item)}` : '';
+    const extraFields = isVerbalWarning && (item.drafted_text || item.status !== 'VOIDED') ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
     const closeButton = '<button type="button" class="secondary" data-dismiss-portal-modal>Close</button>';
     const details = `<div class="notice-toolbar">${closeButton}</div><p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${extraFields}`;
     if (canSign) {
