@@ -806,7 +806,8 @@ document.addEventListener('click', async event => {
   if (error) return authStatus(error.message, 'error');
   authStatus('If this email is registered, a password recovery link has been sent. Open that link to set a new password.', 'success');
 });
-if (supabaseClient) {
+async function restorePortalSession() {
+  if (!supabaseClient) return authStatus('The secure connection is unavailable. Refresh and try again.', 'error');
   const inviteQuery = new URLSearchParams(location.search);
   const inviteHash = new URLSearchParams(location.hash.slice(1));
   const inviteCode = inviteQuery.get('code') || inviteHash.get('code');
@@ -820,12 +821,21 @@ if (supabaseClient) {
     : tokenHash && ['invite', 'recovery'].includes(tokenType || '')
       ? supabaseClient.auth.verifyOtp({ type: tokenType, token_hash: tokenHash })
       : supabaseClient.auth.getSession();
-  sessionRequest.then(({ data: { session }, error })=>{if(error)return authStatus(error.message,'error');applySession(session)});
   supabaseClient.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') sessionStorage.setItem('det607-password-recovery', '1');
+    // The explicit session request already handles the initial session.
+    if (event === 'INITIAL_SESSION') return;
     window.setTimeout(() => applySession(session), 0);
   });
-} else authStatus('The secure connection is unavailable. Refresh and try again.', 'error');
+  const { data, error } = await sessionRequest;
+  if (error) return authStatus(error.message, 'error');
+  await applySession(data.session);
+}
+
+restorePortalSession()
+  .catch(() => authStatus('Could not restore your session. Refresh to try again.', 'error'))
+  .finally(() => { document.querySelector('#session-loading').hidden = true; });
+
 
 const profileMenu = document.querySelector('#profile-menu');
 const profilePopover = document.querySelector('#profile-popover');

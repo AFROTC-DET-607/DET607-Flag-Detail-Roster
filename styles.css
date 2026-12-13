@@ -287,3 +287,25 @@
     max-height: calc(100dvh - var(--notice-top) - var(--notice-bottom));
   }
 }
+
+/* Keep both screens out of the first paint until session restoration settles. */
+#session-loading:not([hidden]) ~ :is(#auth-screen, #app-shell),
+#session-loading[hidden] { display: none !important; }
+#session-loading {
+  position: fixed; inset: 0; display: grid; place-content: center;
+  text-align: center; background: #f6f8fb; color: #102a43; font-weight: 600;
+}
+#session-loading [role=status]::before {
+  content: ""; display: block; width: 36px; height: 36px; margin: 0 auto 16px;
+  border: 4px solid #d4e5f3; border-top-color: #11629f; border-radius: 50%;
+  animation: session-spin .85s linear infinite;
+}
+#session-loading a {
+  color: #11629f; margin-top: 20px; visibility: hidden;
+  animation: session-retry 0s 15s forwards;
+}
+@keyframes session-spin { to { transform: rotate(360deg); } }
+@keyframes session-retry { to { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) {
+  #session-loading [role=status]::before { animation: none; }
+}
