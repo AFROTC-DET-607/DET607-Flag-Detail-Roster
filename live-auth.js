@@ -143,29 +143,7 @@ function emailDetailDate(date) {
   });
 }
 
-async function scheduleAssignmentReminder(recipientId, detail, hoursBefore, label) {
-  const reportAt = new Date(`${detail.date}T${detail.reportInput || detail.report}:00`);
-  const reminderAt = new Date(reportAt.getTime() - hoursBefore * 60 * 60 * 1000);
-  const now = new Date();
-  // Resend supports scheduled transactional email up to 30 days ahead. A
-  // reminder already due, or farther out than that, is deliberately skipped.
-  if (reminderAt <= now || reminderAt.getTime() - now.getTime() > 30 * 24 * 60 * 60 * 1000) return;
-  await deliverNotification({
-    recipientId, eventType: 'DETAIL_REMINDER', entityType: 'DETAIL', entityId: detail.id,
-    scheduledAt: reminderAt.toISOString(),
-    subject: `${label} reminder: DET 607 Flag Detail — ${detail.type}, ${emailDetailDate(detail.date)}`,
-    html: `<h2>Flag detail reminder</h2><p>This is your <strong>${label.toLowerCase()} reminder</strong> for <strong>${detail.type}</strong> on <strong>${emailDetailDate(detail.date)}</strong>.</p><p>Report at <strong>${detail.report}</strong>; ceremony is at <strong>${detail.time}</strong>.</p><p>Please arrange coverage promptly if you cannot attend.</p>`
-  });
-}
-
-async function scheduleAssignmentReminders(recipientId, detail) {
-  const results = await Promise.allSettled([
-    scheduleAssignmentReminder(recipientId, detail, 24, '24-hour'),
-    scheduleAssignmentReminder(recipientId, detail, 1, 'One-hour')
-  ]);
-  results.filter(result => result.status === 'rejected').forEach(result => console.error('A flag-detail reminder could not be scheduled.', result.reason));
-}
-
+// Supabase schedules reminders directly from active assignments, independently of this email.
 async function sendAssignmentNotification(recipientId, detail, action = 'assigned') {
   const actionPhrase = action === 'placed' ? 'placed on' : 'assigned to';
   await deliverNotification({
@@ -173,7 +151,6 @@ async function sendAssignmentNotification(recipientId, detail, action = 'assigne
     subject: `DET 607 Flag Detail assignment — ${detail.type}, ${emailDetailDate(detail.date)}`,
     html: `<h2>DET 607 Flag Detail assignment</h2><p>You were ${actionPhrase} <strong>${detail.type}</strong> on <strong>${emailDetailDate(detail.date)}</strong>.</p><p>Report at ${detail.report}; ceremony at ${detail.time}.</p>`
   });
-  await scheduleAssignmentReminders(recipientId, detail);
 }
 
 function escapeRosterText(value) {
@@ -1025,7 +1002,6 @@ async function sendOwnAssignmentEmail(profile, detail) {
     subject: `DET 607 Flag Detail confirmed — ${detail.type}, ${emailDetailDate(detail.date)}`,
     html: `<h2>Your DET 607 Flag Detail is confirmed</h2><p>You selected and confirmed the <strong>${role}</strong> position for <strong>${detail.type}</strong> on <strong>${emailDetailDate(detail.date)}</strong>.</p><p>Report: ${detail.report}. Ceremony: ${detail.time}.</p>`
   });
-  await scheduleAssignmentReminders(profile.id, detail);
 }
 
 window.signup = async detailId => {
