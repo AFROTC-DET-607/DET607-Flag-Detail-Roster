@@ -3,39 +3,10 @@
   const state = { profile: null, cases: [], assignments: [], semesters: [], activeSemester: null, loading: false };
   const $ = selector => document.querySelector(selector);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
-  const currentStageOneGuidance = `1. Summary of Counseling:
-This notice records verbal counseling regarding failure to report for assigned flag detail. Respect for the U.S. flag and honoring your commitments are foundational expectations in Air Force ROTC. Showing up on time to a scheduled flag detail is a simple, straightforward task—yet it directly reflects the time management, self-discipline, and accountability required of a future Air Force officer. When a cadet misses a detail without arranging a replacement in advance, it places an unfair burden on fellow cadets.
-
-2. Corrective Action & Expectations:
-a. Review the monthly flag detail schedule as soon as it is published and manage your calendar effectively. Request qualified coverage or a swap at least 24 hours before the detail or find a replacement.
-
-b. If an unavoidable conflict arises in the future, you are required to find a qualified replacement and notify the Flag Detail POC at least 24 hours in advance.
-
-3. Consequences of Further Infractions:
-a. A second unexcused absence this semester will result in a formal written counseling routed through Wing Leadership.
-
-b. A second unexcused absence also requires an in-person meeting with the Flag Detail POC or Chief of Staff and results in priority manual assignment on next month's schedule.
-
-Accountability Rule: Submitting a swap or coverage request does not relieve you of duty. You remain personally responsible for the shift and must secure your own replacement until another cadet officially accepts and fills the slot.`;
   function noticeMarkup(item) {
-    const original = item.drafted_text || '';
-    const panel = text => '<div class="counseling-template">' + escapeHtml(text) + '</div>';
-    if (item.stage !== 1 || item.counseling_kind !== 'FLAG_DETAIL_NO_SHOW' || item.status === 'VOIDED') {
-      return panel(original);
-    }
-    const normalized = original.replace(/\r\n?/g, '\n').trim();
-    const start = normalized.search(/(?:^|\n)[ \t]*1\.\s*Summary of Counseling\s*:/i);
-    const heading = start < 0 ? '' : normalized.slice(0, start).trimEnd();
-    const updated = [heading, currentStageOneGuidance].filter(Boolean).join('\n\n');
-    if (!item.signed_at && ['DRAFT', 'AWAITING_CADET_SIGNATURE'].includes(item.status)) {
-      return panel(updated);
-    }
-    if (!item.signed_at || normalized === updated || !normalized) return panel(original);
-    return '<details class="original-notice"><summary style="cursor:pointer;color:var(--blue);padding:10px 0"><strong>View original signed notice</strong></summary>' +
-      panel(original) + '</details><p><strong>Current Stage 1 guidance</strong></p>' +
-      '<p>This guidance was updated after signature. The original signed notice remains on file for review.</p>' +
-      panel(currentStageOneGuidance);
+    return '<div class="counseling-template" style="overflow-wrap:anywhere">' + escapeHtml(item.drafted_text || item.facts) + '</div>';
   }
+
   const isStaff = () => {
     const profile = state.profile;
     return profile && (profile.cadet_type === 'POC' || ['ADMIN', 'SUPER_ADMIN'].includes(profile.admin_level));
@@ -58,7 +29,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     html: `<h2>Counseling awaiting your signature</h2><p>You have a counseling record that requires your attention and signature.</p><p>Please sign in to DET 607 Flag Detail Management to review and sign it.</p><p><a href="https://det607flagdetail.com/?counseling=${encodeURIComponent(caseItem.id)}">Review and sign counseling</a></p><p>This email does not include counseling details to protect your privacy.</p>`
   });
   function showToast(message) { window.toast ? window.toast(message) : alert(message); }
-  function openModal(html) { $('#modal-content').innerHTML = html; $('#modal').classList.add('show'); }
+  function openModal(html) { $('#modal-content').innerHTML = html; $('#modal').classList.add('show'); $('#modal-content').scrollTop = 0; $('#modal-content').parentElement.scrollTop = 0; }
   function closeModal() { $('#modal').classList.remove('show'); }
 
   async function notificationFailure(error, data) {
@@ -138,7 +109,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
         .select('id,attendance_id,assignment_id,cadet_id,initiated_by,status,facts,reason,incident_description,expected_standards,corrective_action,drafted_text,sent_at,cadet_explanation,cadet_dispute,acknowledged,signed_name,signed_at,supervisor_remarks,void_reason,created_at,semester_id,stage,no_show_count,counseling_kind')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      state.cases = data || [];
+      state.cases = (data || []).filter(item => item.status !== 'DRAFT' || (isStaff() && item.cadet_id !== state.profile.id));
     } catch (error) {
       state.loadFailed = true;
       state.cases = [];
@@ -182,7 +153,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     list.innerHTML = state.cases.map(item => {
       const assignment = assignmentFor(item.assignment_id);
       const tags = [item.stage ? 'Stage ' + item.stage : '', item.reason, item.cadet_dispute ? 'Disputed' : '', item.signed_at ? 'Cadet signed' : ''].filter(Boolean);
-      return `<article class="case-card"><div class="date-pill">CASE<small>${escapeHtml(formatStatus(item.status))}</small></div><div class="card-main"><h3>${escapeHtml(cadetName(item))} · ${escapeHtml(assignmentLabel(assignment))}</h3><p>${item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW' ? 'Open to read the Stage 1 verbal counseling notice.' : escapeHtml(item.facts)}</p><div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div></div><div class="card-actions"><button class="secondary" data-live-case="${item.id}">Open</button></div></article>`;
+      return `<article class="case-card"><div class="date-pill">CASE<small>${escapeHtml(formatStatus(item.status))}</small></div><div class="card-main"><h3>${escapeHtml(cadetName(item))} · ${escapeHtml(assignmentLabel(assignment))}</h3><p>${item.stage ? 'Open to read the Stage ' + item.stage + ' counseling notice.' : item.counseling_kind === 'MANUAL_NOTICE' ? 'Open to read the counseling notice.' : escapeHtml(item.facts)}</p><div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div></div><div class="card-actions"><button class="secondary" data-live-case="${item.id}">Open</button></div></article>`;
     }).join('');
     list.querySelectorAll('[data-live-case]').forEach(button => button.addEventListener('click', () => openCase(button.dataset.liveCase)));
   }
@@ -191,13 +162,14 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     if (!isStaff()) return showToast('Only POCs, admins, and super admins can initiate counseling.');
     const pocOnly = state.profile?.cadet_type === 'POC' && !['ADMIN', 'SUPER_ADMIN'].includes(state.profile?.admin_level);
     const eligibleAssignments = state.assignments.filter(assignment => {
+      if (assignment.cadet_id === state.profile.id) return false;
       if (pocOnly && assignment.profiles?.cadet_type !== 'GMC') return false;
       if (assignment.profiles?.cadet_type === 'POC' && !isSuperAdmin()) return false;
       return true;
     });
     const options = eligibleAssignments.map(assignment => `<option value="${assignment.id}">${escapeHtml(assignment.profiles?.full_name || 'Cadet')} — ${escapeHtml(assignmentLabel(assignment))}</option>`).join('');
     if (!options) return showToast('There are no active assignments available for counseling.');
-    openModal(`<p class="eyebrow">COUNSELING</p><h2>Initiate counseling</h2><p>Choose an actual flag-detail assignment. Start with objective facts; the cadet will be able to review and sign after you send it.</p><div class="form-row"><label>Assigned cadet and detail</label><select id="counseling-assignment">${options}</select></div><div class="form-row"><label>Reason</label><input id="counseling-reason" placeholder="e.g., Attendance accountability"></div><div class="form-row"><label>Objective facts</label><textarea id="counseling-facts" placeholder="What happened, when, and any follow-up already taken."></textarea></div><div class="form-row"><label>Expected standard</label><textarea id="counseling-standard" placeholder="Expected reporting, attendance, or accountability standard."></textarea></div><div class="form-row"><label>Corrective action</label><textarea id="counseling-action" placeholder="Required corrective action or follow-up."></textarea></div><div class="modal-actions"><button class="secondary" id="save-counseling-draft">Save draft</button><button class="primary" id="send-counseling">Send to cadet</button></div>`);
+    openModal(`<p class="eyebrow">COUNSELING</p><h2>Initiate counseling</h2><p>Choose an actual flag-detail assignment. Start with objective facts; the cadet will be able to review and sign after you send it.</p><div class="form-row"><label>Assigned cadet and detail</label><select id="counseling-assignment">${options}</select></div><div class="form-row"><label>Reason</label><input id="counseling-reason" placeholder="e.g., Attendance accountability"></div><div class="form-row"><label>Objective facts</label><textarea id="counseling-facts" placeholder="What happened, when, and any follow-up already taken."></textarea></div><div class="form-row"><label>Expected standard</label><textarea id="counseling-standard" placeholder="Expected reporting, attendance, or accountability standard."></textarea></div><div class="form-row"><label>Corrective action</label><textarea id="counseling-action" placeholder="Required corrective action or follow-up."></textarea></div><div class="modal-actions"><button class="secondary" id="save-counseling-draft">Save draft</button><button class="primary" id="send-counseling">Review notice</button></div>`);
     $('#counseling-assignment').onchange = () => {
       const selected = assignmentFor($('#counseling-assignment').value);
       if (selected?.profiles?.cadet_type === 'POC') {
@@ -224,30 +196,79 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       && (item.profiles?.cadet_type !== 'POC' || isSuperAdmin()))
       .map(item => `<option value="${item.id}">${escapeHtml(item.profiles?.full_name || 'Member')} — ${escapeHtml(assignmentLabel(item))}</option>`).join('');
     if (!options) return showToast(`No eligible confirmed no-shows were found in ${state.activeSemester.label}.`);
-    openModal(`<p class="eyebrow">${escapeHtml(state.activeSemester.label.toUpperCase())}</p><h2>Generate no-show counseling</h2><p>The system counts confirmed, unwaived no-shows inside the active semester and selects the matching stage. POC recipients require Super Admin approval.</p><div class="form-row"><label>Confirmed no-show</label><select id="no-show-assignment">${options}</select></div><div class="modal-actions"><button class="secondary" id="cancel-no-show">Cancel</button><button class="primary" id="create-no-show-counseling">Generate counseling</button></div>`);
+    openModal(`<p class="eyebrow">${escapeHtml(state.activeSemester.label.toUpperCase())}</p><h2>Generate no-show counseling</h2><p>The system counts confirmed, unwaived no-shows inside the active semester and selects the matching stage. POC recipients require Super Admin approval.</p><div class="form-row"><label>Confirmed no-show</label><select id="no-show-assignment">${options}</select></div><div class="modal-actions"><button class="secondary" id="cancel-no-show">Cancel</button><button class="primary" id="create-no-show-counseling">Preview counseling</button></div>`);
     $('#cancel-no-show').onclick = closeModal;
     $('#create-no-show-counseling').onclick = async () => {
-      const button = $('#create-no-show-counseling'); button.disabled = true; button.textContent = 'Generating…';
+      const button = $('#create-no-show-counseling'); button.disabled = true; button.textContent = 'Loading preview…';
       await generateNoShowCounseling($('#no-show-assignment').value);
     };
   }
 
+  function previewNotice(item, submit, back) {
+    const assignment = assignmentFor(item.assignment_id);
+    const semester = state.semesters.find(t => t.id === item.semester_id);
+    const title = item.stage ? 'Stage ' + item.stage + ' · ' + (semester?.label || 'No-show') : 'Manual counseling';
+    openModal(`<div class="notice-toolbar"><button type="button" class="secondary" data-dismiss-portal-modal>Close</button></div>
+      <p class="eyebrow">${escapeHtml(title)}</p><h2>Review before sending</h2>
+      <p><strong>${escapeHtml(cadetName(item))}</strong> · ${escapeHtml(assignmentLabel(assignment))}</p>
+      <p>${escapeHtml(item.reason || '')}</p>
+      <p class="muted">Edit the notice below. The cadet will see this wording only after you send it. Closing discards unsent edits.</p>
+      <div class="form-row"><label for="notice-editor">Counseling notice</label>
+      <textarea id="notice-editor" maxlength="16000" style="width:100%;min-height:36vh;line-height:1.55;resize:vertical"></textarea></div>
+      <p id="notice-error" role="alert"></p>
+      <div class="modal-actions"><button type="button" class="secondary" id="cancel-notice">${back ? 'Back' : 'Cancel'}</button>
+      <button type="button" class="primary" id="issue-notice">Send to cadet</button></div>`);
+    const editor = $('#notice-editor'), button = $('#issue-notice'), cancel = $('#cancel-notice'), message = $('#notice-error');
+    editor.value = item.drafted_text;
+    cancel.onclick = back || closeModal;
+    button.onclick = async () => {
+      const text = editor.value;
+      if (button.disabled) return;
+      if (!text.trim() || text.length > 16000) return message.textContent = 'Enter a notice of up to 16,000 characters.';
+      if (!confirm('Send this exact notice to ' + cadetName(item) + ' for acknowledgment?')) return;
+      button.disabled = cancel.disabled = editor.readOnly = true;
+      button.textContent = 'Sending…';
+      let created;
+      try {
+        const {data,error} = await submit(text);
+        if (error) throw error;
+        created = Array.isArray(data) ? data[0] : data;
+        if (!created?.id || created.status !== 'AWAITING_CADET_SIGNATURE' || created.drafted_text !== text)
+          throw new Error('The saved notice could not be verified. Refresh the case list before retrying.');
+      } catch (error) {
+        message.textContent = error.message;
+        button.disabled = cancel.disabled = editor.readOnly = false;
+        button.textContent = 'Send to cadet';
+        return;
+      }
+      if ($('#issue-notice') === button) closeModal();
+      try {
+        await sendSignatureEmail(created);
+        showToast('Counseling sent for acknowledgment.');
+      } catch (error) {
+        showToast('Notice saved and awaiting signature. Check email delivery before resending. ' + error.message);
+      }
+      await loadCases();
+    };
+  }
+
   async function generateNoShowCounseling(assignmentId) {
-    const { data, error } = await window.det607Supabase.rpc('create_no_show_counseling', { target_assignment_id: assignmentId });
-    if (error) { const button = $('#create-no-show-counseling'); if (button) { button.disabled = false; button.textContent = 'Generate counseling'; } return showToast(error.message); }
-    const created = Array.isArray(data) ? data[0] : data;
-    if (!created?.id) { closeModal(); await loadCases(); return showToast('Counseling record was generated.'); }
-    let emailError = null;
-    let emailSent = Boolean(created.sent_at);
-    if (!emailSent && created.status === 'AWAITING_CADET_SIGNATURE') {
-      try { await sendSignatureEmail(created); emailSent = true; } catch (sendError) { emailError = sendError; }
+    const request = {target_assignment_id: assignmentId};
+    const { data, error } = await window.det607Supabase.rpc('review_no_show_counseling', request);
+    const button = $('#create-no-show-counseling');
+    if (button) { button.disabled = false; button.textContent = 'Preview counseling'; }
+    if (error) return showToast(error.message);
+    const item = Array.isArray(data) ? data[0] : data;
+    if (!item) return showToast('No notice was returned. Refresh and retry.');
+    if (item.status !== 'DRAFT') {
+      await loadCases();
+      openCase(item.id);
+      return showToast('This case already exists. No new notice was sent.');
     }
-    closeModal();
-    await loadCases();
-    openCase(created.id);
-    showToast(emailError
-      ? `Stage ${created.stage || ''} counseling was generated for ${created.no_show_count || ''} unwaived no-show(s), but email failed: ${emailError.message}`
-      : emailSent ? `Stage ${created.stage || ''} counseling generated and sent for signature.` : `Stage ${created.stage || ''} counseling record is available in the case list.`);
+    previewNotice(item, text => window.det607Supabase.rpc('review_no_show_counseling', {
+      ...request, reviewed_notice: text, expected_draft: item.id || null,
+      expected_template: [item.semester_id,item.no_show_count,item.drafted_text].join(':')
+    }));
   }
 
   function createSemesterForm() {
@@ -311,20 +332,21 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       corrective_action: $('#counseling-action').value.trim() || null,
       drafted_text: facts, status: send ? 'AWAITING_CADET_SIGNATURE' : 'DRAFT', sent_at: null
     };
-    const { data: created, error } = await window.det607Supabase.from('counseling_cases').insert(payload).select().single();
-    if (error) return showToast(error.message);
-    let deliveryError = null;
+    const insert = values => window.det607Supabase.from('counseling_cases').insert(values).select().single();
     if (send) {
-      try {
-        await sendSignatureEmail(created);
-      } catch (notificationError) {
-        deliveryError = notificationError;
-      }
+      const form = $('#modal-content');
+      const fields = Array.from(form.childNodes);
+      const notice = [facts, payload.expected_standards && 'Expected standard: ' + payload.expected_standards,
+        payload.corrective_action && 'Corrective action: ' + payload.corrective_action].filter(Boolean).join('\n\n');
+      return previewNotice({...payload,drafted_text:notice}, text => insert({
+        ...payload, facts:text, drafted_text:text, expected_standards:null, corrective_action:null,
+        counseling_kind:'MANUAL_NOTICE'
+      }), () => form.replaceChildren(...fields));
     }
+    const {error} = await insert(payload);
+    if (error) return showToast(error.message);
     closeModal();
-    if (!send) showToast('Counseling draft saved.');
-    else if (deliveryError) showToast(`Counseling saved, but email was not sent: ${deliveryError.message}. Open the case and use Resend email after checking the cadet email address.`);
-    else showToast('Counseling email sent to the cadet for signature.');
+    showToast('Counseling draft saved.');
     await loadCases();
   }
 
@@ -339,13 +361,13 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       && (canReview() || item.initiated_by === state.profile.id);
     const canManageDraft = state.profile?.admin_level === 'SUPER_ADMIN' && item.status === 'DRAFT';
     const semester = state.semesters.find(value => value.id === item.semester_id);
-    const isVerbalWarning = item.stage === 1 && item.counseling_kind === 'FLAG_DETAIL_NO_SHOW';
-    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p>${noticeMarkup(item)}` : '';
-    const extraFields = isVerbalWarning && (item.drafted_text || item.status !== 'VOIDED') ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
+    if (item.stage && item.status === 'DRAFT') return generateNoShowCounseling(item.assignment_id);
+    const stageInfo = item.stage ? `<p><strong>${item.counseling_kind === 'POC_LEADERSHIP' ? 'Leadership counseling' : `Stage ${item.stage} · ${item.no_show_count} unwaived no-show(s)`}</strong>${semester ? ` · ${escapeHtml(semester.label)}` : ''}</p>${noticeMarkup(item)}` : item.counseling_kind === 'MANUAL_NOTICE' ? noticeMarkup(item) : '';
+    const extraFields = stageInfo ? '' : `<p><strong>Facts:</strong><br>${escapeHtml(item.facts)}</p><p><strong>Expected standard:</strong><br>${escapeHtml(item.expected_standards || 'Not specified')}</p><p><strong>Corrective action:</strong><br>${escapeHtml(item.corrective_action || 'Not specified')}</p>`;
     const closeButton = '<button type="button" class="secondary" data-dismiss-portal-modal>Close</button>';
     const details = `<div class="notice-toolbar">${closeButton}</div><p class="eyebrow">${escapeHtml(formatStatus(item.status))}</p><h2>${escapeHtml(cadetName(item))}</h2><p><strong>Assignment:</strong> ${escapeHtml(assignmentLabel(assignment))}</p><p><strong>Reason:</strong> ${escapeHtml(item.reason || 'Not specified')}</p>${stageInfo}${extraFields}`;
     if (canSign) {
-      openModal(`${details}<div class="form-row"><label>Your explanation (optional)</label><textarea id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox"> My signature acknowledges receipt of this notice.</label></div><div class="modal-actions">${closeButton}<button class="primary" id="sign-counseling">Sign and submit</button></div>`);
+      openModal(`${details}<div class="form-row"><label for="cadet-explanation">Your explanation (optional)</label><textarea maxlength="5000" id="cadet-explanation" placeholder="Add any context you want included in the record."></textarea></div><div class="form-row"><label><input id="cadet-acknowledge" type="checkbox" required> My signature acknowledges receipt of this notice.</label></div><div class="modal-actions">${closeButton}<button class="primary" id="sign-counseling">Sign and submit</button></div>`);
       $('#sign-counseling').onclick = () => signCase(item.id);
     } else if (review) {
       openModal(`${details}<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation || 'None submitted')}</p><p><strong>Response:</strong><br>${escapeHtml(item.cadet_dispute ? 'Disputed' : 'Receipt acknowledged')}</p><div class="form-row"><label>Supervisor remarks</label><textarea id="supervisor-remarks" placeholder="Outcome or follow-up."></textarea></div><div class="modal-actions">${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}<button class="secondary" id="void-counseling">Void record</button><button class="primary" id="complete-counseling">Complete review</button></div>`);
@@ -354,7 +376,7 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
       const waive = $('#waive-no-show');
       if (waive) waive.onclick = () => waiveNoShow(item);
     } else {
-      openModal(`${details}${item.cadet_explanation ? `<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation)}</p>` : ''}<div class="modal-actions">${canManageDraft ? '<button class="danger" id="delete-counseling-draft">Delete draft</button><button class="secondary" id="edit-counseling-draft">Edit draft</button><button class="primary" id="send-counseling-draft">Send to cadet</button>' : ''}${canResend ? '<button class="secondary" id="resend-counseling-email">Resend email</button>' : ''}${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}${closeButton}</div>`);
+      openModal(`${details}${item.cadet_explanation ? `<p><strong>Cadet explanation:</strong><br>${escapeHtml(item.cadet_explanation)}</p>` : ''}<div class="modal-actions">${canManageDraft ? '<button class="danger" id="delete-counseling-draft">Delete draft</button><button class="secondary" id="edit-counseling-draft">Edit draft</button><button class="primary" id="send-counseling-draft">Review notice</button>' : ''}${canResend ? '<button class="secondary" id="resend-counseling-email">Resend email</button>' : ''}${isSuperAdmin() && item.stage && item.attendance_id ? '<button class="secondary" id="waive-no-show">Grant no-show waiver</button>' : ''}${closeButton}</div>`);
       const editDraft = $('#edit-counseling-draft');
       if (editDraft) editDraft.onclick = () => editDraftCase(item);
       const sendDraft = $('#send-counseling-draft');
@@ -411,17 +433,12 @@ Accountability Rule: Submitting a swap or coverage request does not relieve you 
     };
   }
 
-  async function sendDraftCase(item) {
-    if (!confirm('Send this counseling to the cadet for review and signature?')) return;
-    const { data: updated, error } = await window.det607Supabase.rpc('super_admin_send_counseling_draft', { target_case_id: item.id });
-    if (error) return showToast(error.message);
-    const sentCase = Array.isArray(updated) ? updated[0] : updated;
-    try {
-      await sendSignatureEmail({ ...item, ...(sentCase || {}), status: 'AWAITING_CADET_SIGNATURE' });
-      closeModal(); await loadCases(); showToast('Counseling sent to the cadet for signature.');
-    } catch (sendError) {
-      closeModal(); await loadCases(); showToast(`Counseling is awaiting signature, but the email was not sent: ${sendError.message}. Use Resend email after fixing delivery.`);
-    }
+  function sendDraftCase(item) {
+    const text = [item.facts, item.expected_standards && 'Expected standard: ' + item.expected_standards,
+      item.corrective_action && 'Corrective action: ' + item.corrective_action].filter(Boolean).join('\n\n');
+    previewNotice({...item,drafted_text:text}, reviewed_body => window.det607Supabase.rpc('issue_manual_draft',{
+      target_id:item.id,previous_body:JSON.stringify([item.facts,item.expected_standards,item.corrective_action,item.reason]),reviewed_body
+    }), () => openCase(item.id));
   }
 
   async function deleteDraftCase(item) {
