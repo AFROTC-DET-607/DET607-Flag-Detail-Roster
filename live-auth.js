@@ -253,6 +253,20 @@ function renderCalendar() {
   const todayKey = easternDateKey();
   const canBlock = window.det607CurrentProfile?.admin_level === 'SUPER_ADMIN';
   const monthDetails = data.details.filter(detail => window.det607Period.inRange(detail.date));
+  const panel = document.querySelector('#schedule-capacity');
+  if (panel) {
+    panel.hidden = !['ADMIN','SUPER_ADMIN'].includes(window.det607CurrentProfile?.admin_level);
+    if (!panel.hidden) {
+      const range=window.det607Period.range || overviewMonth(selectedMonth+'-01');
+      const c=scheduleCapacity(range,monthDetails,todayKey,overviewClock());
+      const warning = c.missing || c.extra ? '<p role="alert">Check schedule. '+c.missing+' missing and '+c.extra+' unexpected details.</p>' : '';
+      panel.innerHTML = '<p class="eyebrow">Staffing for selected dates</p>' + (monthDetails.length ?
+        warning + '<h3>'+c.active+' active details · '+c.active*4+' positions ('+c.active*3+' GMC + '+c.active+' POC)</h3>'+
+        '<p>'+c.total+' expected details · '+c.blocked+' blocked · '+c.filled+' positions filled across all dates</p>'+
+        '<p><strong>Upcoming openings</strong> · '+c.gmcOpen+' GMC + '+c.pocOpen+' POC = '+(c.gmcOpen+c.pocOpen)+'</p>' :
+        '<p>No published details in this range. Before blocks, the calendar allows '+c.total+' details and '+c.total*4+' positions.</p>');
+    }
+  }
   const firstOperationalDate = new Date(year, month, 1);
   while (firstOperationalDate.getDay() === 0 || firstOperationalDate.getDay() === 5 || firstOperationalDate.getDay() === 6) firstOperationalDate.setDate(firstOperationalDate.getDate() + 1);
   // The visual calendar starts on Monday, so pad only the weekday columns
@@ -1068,7 +1082,8 @@ function selectScheduleMonth(value) {
 async function publishSelectedMonth(monthKey) {
   const selected = new Date(`${monthKey}T12:00`);
   const publishLabel = selected.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday Reveille and Retreat details will be created. Active cadets will be notified and eligible cadets can claim open slots.`)) return;
+  const {total}=scheduleCapacity(overviewMonth(monthKey),[]);
+  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday, ${total/2} days × 2 details = ${total} details. Before blocks, that allows ${total*3} GMC + ${total} POC = ${total*4} positions. Active cadets will be notified and eligible cadets can claim open slots.`)) return;
   const { data, error } = await supabaseClient.rpc('publish_month_schedule', { target_month: monthKey });
   if (error) return toast(error.message);
   const published = Array.isArray(data) ? data[0] : data;

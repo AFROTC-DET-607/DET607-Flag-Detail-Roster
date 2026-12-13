@@ -35,6 +35,31 @@ let data=window.det607Data={details:[],blocked:{},requests:[],attendance:[],case
  window.confirmSignup=id=>{let d=data.details.find(x=>x.id===id),name=$('#cadet-select').value.replace(/ \(.*\)/,''),pos=$('#position-select').value,conflict=data.details.find(x=>x.id!==id&&x.date===d.date&&x.type===d.type&&[...x.cadets,x.poc].includes(name));if(conflict)return toast(`${name} already has ${conflict.type} on ${fmtDate(conflict.date)}. Assignment blocked.`);if(pos==='poc'&&!name.includes('Capt.'))return toast('Only a POC may fill the POC lead position.');if(pos==='cadet'){let n=d.cadets.findIndex(x=>!x);if(n<0)return toast('No cadet position is open.');d.cadets[n]=name}else{if(d.poc)return toast('The POC lead position is already filled.');d.poc=name}d.status=openPositions(d)?'open':'ready';close();render();toast(`${name} assigned. Assignment email queued.`)};
 
 // Use the same Eastern calendar range for the cards and their drill-downs.
+function scheduleCapacity(range, details, today, clock) {
+  const expected = new Set();
+  const day = new Date(range.start+'T00:00:00Z');
+  for (; day.toISOString().slice(0,10)<=range.end; day.setUTCDate(day.getUTCDate()+1)) {
+    if (![1,2,3,4].includes(day.getUTCDay())) continue;
+    for (const type of ['Reveille','Retreat']) expected.add(day.toISOString().slice(0,10)+type);
+  }
+  const total = expected.size;
+  let blocked=0, extra=0, gmcOpen=0, pocOpen=0, filled=0, active=0;
+  for (const d of details) {
+    if (d.date<range.start || d.date>range.end) continue;
+    if (!expected.delete(d.date+d.type)) { extra++; continue; }
+    if (d.blocked) { blocked++; continue; }
+    active++;
+    const vacant = openPositions(d);
+    filled += 4-vacant;
+    if (upcomingDetail(d,today,clock)) {
+      const lead = Number(!d.pocId && !d.poc);
+      pocOpen += lead;
+      gmcOpen += vacant-lead;
+    }
+  }
+  return {total,active,blocked,missing:expected.size,extra,filled,gmcOpen,pocOpen};
+}
+
 function overviewMonth(today) {
   const [y, m] = today.split('-').map(Number);
   return { start: today.slice(0,7) + '-01', end: new Date(Date.UTC(y, m, 0)).toISOString().slice(0,10) };
@@ -148,6 +173,7 @@ function renderDashboard() {
     a.href = '#dashboard';
     a.onclick = event => { event.preventDefault(); action?.(); };
   }
+  const counts = admin ? scheduleCapacity(overviewRange,data.details,today,clock) : null;
   $('.notice strong').textContent = admin ? 'Organization flag-detail status' : 'Your flag-detail schedule';
   $('.notice p').textContent = `${portalDate(overviewRange.start,'year')} through ${portalDate(overviewRange.end,'year')} · ${visible.length} ${admin ? 'published' : 'assigned'} details · ${personal.length} upcoming for you`;
   const notice = $('.notice button');
@@ -159,7 +185,7 @@ function renderDashboard() {
   if (admin) {
     const pct = capacity ? Math.round(100 * filled / capacity) : 0;
     meter.style.width = pct + '%';
-    card(0,'Organization coverage',capacity ? pct + '%' : '—',filled + ' of ' + capacity + ' positions filled','View published details',viewAll);
+    card(0,'Organization coverage',capacity ? pct + '%' : '—',filled + ' of ' + capacity + ' filled · ' + (visible.length*3) + ' GMC + ' + visible.length + ' POC slots','View published details',viewAll);
     card(2,'Upcoming details',upcoming.length,todayRows.length + ' scheduled today in range','View all upcoming',showUpcoming);
     const actions = [...pending.map(r => ({label:portalDate(r.detail_date,'year')+' · '+r.kind+' · '+r.requester_name, run:() => showView('requests')})),
       ...reviews.map(c => ({label:portalDate(c.date,'year')+' · Counseling · '+c.name, run:c.open}))];
@@ -177,7 +203,7 @@ function renderDashboard() {
     card(2,'Next flag detail',next?.type || '—',next ? dashboardDate(next.date)+' · Report '+next.report : 'No upcoming assignment','View all upcoming',showUpcoming);
   }
   card(admin ? 1 : 3,admin ? 'Open positions' : 'Open '+(profile.cadet_type || '')+' positions',open,
-    'Across '+vacancies.length+' upcoming details','View vacancies',()=>showDetails('Open positions ('+open+')',vacancies,true));
+    (admin ? counts.gmcOpen+' GMC + '+counts.pocOpen+' POC · ' : '') + vacancies.length+' upcoming details with openings','View vacancies',()=>showDetails('Open positions ('+open+')',vacancies,true));
   $('#today-title').textContent = new Date(today+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
   $('#today-details').innerHTML = todayRows.map((d,i)=>`<div class="detail-row"><span class="detail-type">${d.type}</span><span>Report ${d.report} · Ceremony ${d.time}</span><div class="detail-people">${people(d)}</div><button type="button" class="secondary" data-today-row="${i}">View detail</button></div>`).join('') ||
     '<p class="muted">'+(today < overviewRange.start || today > overviewRange.end ? 'Today is outside the selected dates.' : 'No details scheduled today.')+'</p>';
