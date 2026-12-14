@@ -10,6 +10,7 @@ vm.runInNewContext(src,{
   Deno:{serve:fn=>handle=fn,env:{get:()=> 'test'}},Response,AbortSignal,setTimeout:fn=>fn(),
   createClient:()=>({rpc:async(name,args)=>{
     if(name==='claim_detail_reminders')return args.ticket.startsWith('0')?{error:{code:'denied'}}:{data:{mode:'send',jobs}};
+    if(name==='det_issue_setup')return {data:'c'.repeat(64)};
     assert.equal(name,'complete_det_mail');results.push(args);return {};
   }}),
   fetch:async(url,args)=>{sent.push(args);return {ok:!failed,status:429,json:async()=>({})}}
@@ -27,5 +28,8 @@ vm.runInNewContext(src,{
  assert.notEqual(sent[0].headers['Idempotency-Key'],sent[1].headers['Idempotency-Key']);
  assert.match(JSON.parse(sent[0].body).subject,/24-hour.*Monday, February 1, 2027/);
  assert.match(JSON.parse(sent[1].body).subject,/One-hour/);
+ jobs.splice(0,jobs.length,{id:'invite',kind:'INVITE',email:'test@example.invalid',html:'<a href="DET607_SECURE_LINK">Setup</a>'});
+ await run('3'.repeat(36));
+ assert.match(JSON.parse(sent[4].body).html,/#setup=c{64}.*seven days/);
  console.log('Reminder worker authorization, retry, deduplication and date tests passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

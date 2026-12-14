@@ -9,3 +9,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.send-notification]
 verify_jwt = false
+
+# Setup verifies a high-entropy invitation before the member has a session.
+[functions.accept-invite]
+verify_jwt = false

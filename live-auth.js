@@ -901,10 +901,64 @@ document.addEventListener('click', async event => {
   if (error) return authStatus(error.message, 'error');
   authStatus('If this email is registered, a password recovery link has been sent. Open that link to set a new password.', 'success');
 });
+async function openSetupLink(secret) {
+  authScreen.hidden = false;
+  appShell.hidden = true;
+  const card = authForm.closest('.auth-card');
+  card.querySelector('h1').textContent = 'DET 607 account setup';
+  card.querySelector('p.muted').hidden = true;
+  const unavailable = () => {
+    authForm.innerHTML = '<a href="/">Sign in or reset your password</a>';
+    authStatus('This invitation has already been used, replaced or expired. If you created a password, sign in to finish your profile. Otherwise, use your newest invitation or ask your roster administrator to resend it.');
+  };
+  const request = async password => {
+    try {
+      const { data, error } = await supabaseClient.functions.invoke('accept-invite', { body: { secret, password } });
+      return error || !data ? {status:'retry'} : data;
+    } catch { return {status:'retry'}; }
+  };
+  const info = await request();
+  if (info.status === 'invalid') return unavailable();
+  if (info.status !== 'ready') {
+    authForm.innerHTML = '<button type="button">Retry</button>';
+    authForm.querySelector('button').onclick = () => location.reload();
+    return authStatus('Could not check your invitation. Please retry.', 'error');
+  }
+  showSetup(info.email);
+  authForm.insertAdjacentHTML('beforeend','<a href="/">Already set a password? Sign in</a>');
+  authStatus('Opening this invitation does not use it. You can return until you save your password or the seven days end.');
+  authForm.onsubmit = async event => {
+    event.preventDefault();
+    const password = document.querySelector('#setup-password').value;
+    if (password !== document.querySelector('#setup-confirm').value || password.trim().length < 12)
+      return authStatus('Use matching passwords with at least 12 characters.', 'error');
+    const button = authForm.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    authStatus('Saving password…');
+    const result = await request(password);
+    if (result.status === 'invalid') return unavailable();
+    if (result.status !== 'saved') {
+      button.disabled = false;
+      return authStatus(result.status === 'password' ? 'Choose a stronger password of at least 12 characters and up to 72 bytes.' : 'Could not verify the save. Retry in a moment or sign in if your password was saved.', 'error');
+    }
+    history.replaceState({}, document.title, location.pathname);
+    sessionStorage.removeItem('det607-password-recovery');
+    authForm.innerHTML = '<a href="/">Sign in to complete your profile</a>';
+    authStatus('Password saved. Opening your profile…','success');
+    try {
+      const {data,error} = await supabaseClient.auth.signInWithPassword({email:result.email,password});
+      if (!error && data?.session) return await applySession(data.session);
+    } catch { /* The password has already been saved. */ }
+    authStatus('Your password was saved. Sign in to finish your profile.', 'success');
+  };
+}
+
 async function restorePortalSession() {
   if (!supabaseClient) return authStatus('The secure connection is unavailable. Refresh and try again.', 'error');
   const inviteQuery = new URLSearchParams(location.search);
   const inviteHash = new URLSearchParams(location.hash.slice(1));
+  if (inviteHash.has('setup')) return openSetupLink(inviteHash.get('setup'));
   const inviteCode = inviteQuery.get('code') || inviteHash.get('code');
   const tokenHash = inviteQuery.get('token_hash') || inviteHash.get('token_hash');
   const tokenType = inviteQuery.get('type') || inviteHash.get('type');
@@ -923,6 +977,12 @@ async function restorePortalSession() {
     window.setTimeout(() => applySession(session), 0);
   });
   const { data, error } = await sessionRequest;
+  if (error && inviteQuery.get('invite') === '1') {
+    history.replaceState({}, document.title, location.pathname);
+    authScreen.hidden = false;
+    appShell.hidden = true;
+    return authStatus('This old invitation is expired or has already been opened. If you set a password, sign in below. Otherwise ask the roster administrator for a new invitation.', 'error');
+  }
   if (error) return authStatus(error.message, 'error');
   await applySession(data.session);
 }
