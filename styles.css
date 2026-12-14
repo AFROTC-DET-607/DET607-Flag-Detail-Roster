@@ -381,3 +381,14 @@
 #email-usage table{width:100%;min-width:575px;text-align:left}
 #email-usage td,#email-usage th{padding:10px;border-bottom:1px solid var(--line)}
 .sidebar{overflow-y:auto}
+.audit-filters{flex-wrap:wrap;align-items:center}
+.audit-filters label,.audit-range{font-size:13px;color:var(--muted)}
+.audit-filters label select{margin-left:8px}
+.audit-range,.audit-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.audit-range{justify-content:space-between;margin-bottom:14px}
+.audit-pages:not(:empty):last-child{margin-top:16px;justify-content:center}
+.audit-pages button{background:white;border:1px solid var(--line);border-radius:6px;min-width:38px;min-height:40px;padding:6px 10px;color:inherit;font:600 13px Manrope;cursor:pointer}
+.audit-pages button[aria-current]{background:#1062a2;color:white}
+.audit-pages button:disabled{opacity:.48;cursor:default}
+.audit-event small{overflow-wrap:anywhere}
+@media(max-width:720px){.audit-filters label{display:flex;align-items:center}.audit-filters label select{flex:1}.audit-pages button{min-height:44px}.audit-pages{justify-content:center}}
