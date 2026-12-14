@@ -47,32 +47,12 @@ Deno.serve(async request => {
       return respond({ error: "Only an active cadet who has completed onboarding can receive a password-reset link." }, 400);
     }
 
-    const { data: recovery, error: recoveryError } = await admin.auth.admin.generateLink({
-      type: "recovery",
-      email: cadet.email,
-      options: { redirectTo: "https://det607flagdetail.com/?recovery=1" },
+    const {error}=await admin.rpc("queue_det_mail",{
+      person:cadet.id,kind_in:"PASSWORD_RESET",category_in:"PROFILE",entity_in:cadet.id,
+      title:"Reset your DET 607 Flag Detail password",
+      body:`<h2>DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(cadet.full_name || "Cadet")},</p><p>A DET 607 Super Admin requested a password-reset link for your roster account.</p><p><a href="DET607_SECURE_LINK">Set a new password</a></p><p>If you did not expect this message, contact your DET 607 Super Admin before using the link.</p>`
     });
-    if (recoveryError || !recovery.properties?.action_link) {
-      return respond({ error: recoveryError?.message || "A password-reset link could not be created." }, 400);
-    }
-
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) return respond({ error: "The DET 607 notification sender is not configured." }, 500);
-    const emailResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        from: "DET 607 Flag Detail <noreply@mail.det607flagdetail.com>",
-        to: [cadet.email],
-        subject: "Reset your DET 607 Flag Detail password",
-        html: `<h2>DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(cadet.full_name || "Cadet")},</p><p>A DET 607 Super Admin requested a password-reset link for your roster account.</p><p><a href="${escapeHtml(recovery.properties.action_link)}">Set a new password</a></p><p>If you did not expect this message, contact your DET 607 Super Admin before using the link.</p>`,
-      }),
-    });
-    if (!emailResponse.ok) {
-      return respond({ error: `The DET 607 password-reset email could not be sent: ${(await emailResponse.text()).slice(0, 300)}` }, 502);
-    }
-    return respond({ ok: true });
+    return error ? respond({error:"Reset could not be queued"},500) : respond({ok:true,queued:true});
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected password-reset error";
     return respond({ error: message }, 500);

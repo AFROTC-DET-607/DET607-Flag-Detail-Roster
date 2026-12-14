@@ -58,8 +58,7 @@
     });
     if (error) throw new Error(await notificationFailure(error, data));
     if (!data?.ok) throw new Error(data?.error || 'Email service did not confirm delivery.');
-    const { error: sentAtError } = await window.det607Supabase.rpc('mark_counseling_email_sent', { target_case_id: caseItem.id });
-    if (sentAtError) throw sentAtError;
+    // The worker records sent_at only after the provider accepts the email.
   }
 
   async function loadAssignments() {
@@ -390,7 +389,7 @@
         resend.textContent = 'Sending…';
         try {
           await sendSignatureEmail(item);
-          showToast('Counseling email sent to the cadet for signature.');
+          showToast('Counseling email queued for delivery.');
           closeModal();
           await loadCases();
         } catch (error) {

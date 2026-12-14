@@ -11,8 +11,7 @@ const {saveRosterSlots,pendingRosterSlots}=vm.runInNewContext(
       writes.push([method,id,args.current_cadet_id]);
       return {error:rejectOne && id==='b'?new Error('Position unavailable'):null};
     }},
-    sendAssignmentNotification:async id=>{notices.push(id);if(id==='a')throw Error('Email unavailable')},
-    deliverNotification:async payload=>notices.push(payload.recipientId),
+    deliverNotification:async payload=>{notices.push(payload.recipientId);throw Error('Email unavailable')},
     emailDetailDate:()=> 'Mon, Dec 14'
   });
 const slot=(value,currentCadetId)=>({value,dataset:{currentCadetId}});
@@ -25,12 +24,13 @@ const save=()=>saveRosterSlots(rows,{id:'detail'},(row,state,message)=>events.pu
   assert.equal(rows[0].dataset.currentCadetId,'a');
   assert.equal(rows[2].dataset.currentCadetId,'lead');
   assert.equal(pendingRosterSlots(rows).length,1);
-  assert.ok(events.some(([id,state])=>id==='a'&&state==='Email warning'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(events.some(([id,state])=>id==='lead'&&state==='Email warning'));
   assert.ok(events.some(([id,state])=>id==='b'&&state==='Not saved'));
   rejectOne=false;
   assert.equal(await save(),1);
   assert.equal(await save(),0);
-  assert.deepEqual(notices,['a','lead','old','b']);
+  assert.deepEqual(notices,['old']);
   rows[0].value='replacement';
   assert.equal(await save(),1);
   assert.deepEqual(writes.at(-1),['super_admin_replace_detail_assignment','replacement','a']);

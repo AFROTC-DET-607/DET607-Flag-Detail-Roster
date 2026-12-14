@@ -47,28 +47,15 @@ Deno.serve(async request => {
     });
     if (profileError) return reply({ error: profileError.message }, 500);
 
-    const properties = invited.properties as Record<string, unknown>;
-    const tokenHash = typeof properties.hashed_token === "string" ? properties.hashed_token : "";
-    const verificationType = properties.verification_type === "recovery" ? "recovery" : "invite";
-    const setupLink = tokenHash
-      ? `https://det607flagdetail.com/?invite=1&token_hash=${encodeURIComponent(tokenHash)}&type=${verificationType}`
-      : String(invited.properties.action_link);
     const guidance = cadetType === "CADRE"
       ? "After onboarding, Cadre accounts can review published operations. Flag-detail self-signup is reserved for eligible GMC and POC cadets. Administrator access is managed by DET 607."
       : "After onboarding, you can view published schedules, select eligible flag-detail positions, check in for assigned details, and review your counseling records.";
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) return reply({ error: "The invitation was created, but the email sender is not configured" }, 500);
-    const emailResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST", headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        from: "DET 607 Flag Detail <noreply@mail.det607flagdetail.com>", to: [normalizedEmail],
-        subject: "You are invited to DET 607 Flag Detail Management",
-        html: `<h2>Welcome to DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(fullName)},</p><p>You have been invited to join the DET 607 flag-detail roster as <strong>${escapeHtml(cadetType)}</strong>.</p><p>Use the secure link below to create your password, then complete your profile with your phone number, class level, and school.</p><p><a href="${escapeHtml(setupLink)}">Create your account</a></p><p>${escapeHtml(guidance)}</p><p>If you were not expecting this invitation, you may disregard this email.</p>`,
-      }),
+    const {error}=await admin.rpc("queue_det_mail",{
+      person:invited.user.id,kind_in:"INVITE",category_in:"PROFILE",entity_in:invited.user.id,
+      title:"You are invited to DET 607 Flag Detail Management",
+      body:`<h2>Welcome to DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(fullName)},</p><p>You have been invited to join the DET 607 flag-detail roster as <strong>${escapeHtml(cadetType)}</strong>.</p><p>Use the secure link below to create your password, then complete your profile with your phone number, class level, and school.</p><p><a href="DET607_SECURE_LINK">Create your account</a></p><p>${escapeHtml(guidance)}</p><p>If you were not expecting this invitation, you may disregard this email.</p>`
     });
-    if (!emailResponse.ok) return reply({ error: `The account was created, but the DET 607 email could not be sent: ${(await emailResponse.text()).slice(0, 300)}` }, 502);
-    return reply({ ok: true });
+    return error ? reply({error:"Account created but invitation could not be queued"},500) : reply({ok:true,queued:true});
   } catch (error) {
     console.error("Invitation failed", error);
     return reply({ error: "The invitation could not be completed. Review the details and try again." }, 500);

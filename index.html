@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261213-roster-status"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261212-report-refresh">
+  <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261213-queue"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261212-report-refresh">
 </head>
 <body>
   <div id="session-loading">
@@ -36,6 +36,7 @@
       <button class="nav" data-view="roster" id="roster-nav" hidden>Cadet directory</button>
       <button class="nav" data-view="assignment-notes" id="assignment-notes-nav" hidden>Assignment notes</button>
       <button class="nav" data-view="reports" id="reports-nav" hidden>Reports</button>
+      <button class="nav" data-view="email-usage" id="mail-nav" hidden>Email usage</button>
       <button class="nav" data-view="audit" id="audit-nav" hidden>Audit log</button>
     </nav>
     <div class="side-bottom"><button class="user-card" id="profile-menu" aria-expanded="false" aria-controls="profile-popover"><span class="avatar">MA</span><span><strong>Loading profile</strong><small>Roster account</small></span><b class="profile-chevron">⌄</b></button><div class="profile-popover" id="profile-popover" hidden><strong id="profile-name">Loading profile</strong><small id="profile-email"></small><span id="profile-role">Roster account</span><button id="manage-profile" type="button">My profile & class level</button><button id="sign-out" type="button">Sign out</button></div><button id="reset" hidden type="button"></button></div>
@@ -70,6 +71,19 @@
     <section id="requests" class="view"><div class="section-heading"><div><p class="eyebrow">COVERAGE</p><h2>Coverage requests</h2><p class="muted">Request coverage for one of your own shifts. Only eligible GMCs or POCs who are not already assigned that day can accept.</p></div><button class="primary" id="new-coverage-request">Request coverage</button></div><div id="request-list" class="card-list"><p class="muted">Coverage requests are loading…</p></div></section>
     <section id="counseling" class="view"><div class="section-heading"><div><p class="eyebrow">COUNSELING RECORDS</p><h2>Counseling & no-show cases</h2><p class="muted" id="counseling-records-note">All semesters are shown. No-show stages follow the semester of the missed detail.</p></div><div class="section-actions"><button class="secondary" id="generate-no-show-case" type="button" hidden>Generate no-show counseling</button><button class="primary" id="new-case">Open counseling case</button></div></div><div id="case-list" class="card-list"></div></section>
     <section id="roster" class="view"><div class="section-heading"><div><p class="eyebrow">ADMINISTRATION</p><h2>Cadet directory</h2><p class="muted">Roster accounts with separate classifications, access levels, class levels, flights, schools, and contact details.</p></div><button class="primary" id="invite-cadet" hidden>Invite cadet</button></div><div class="roster-filters"><input id="roster-search" type="search" placeholder="Search name or email"><select id="roster-classification-filter" aria-label="Filter by classification"><option value="">All classifications</option><option value="GMC">GMC</option><option value="POC">POC</option><option value="CADRE">Cadre</option></select><select id="roster-access-filter" aria-label="Filter by access level"><option value="">All access levels</option><option value="NONE">User</option><option value="ADMIN">Admin</option><option value="SUPER_ADMIN">Super Admin</option></select><select id="roster-level-filter"><option value="">All class levels</option><option value="100">100</option><option value="150">150</option><option value="200">200</option><option value="250">250</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option></select></div><div id="roster-directory" class="roster-directory"><p class="muted">Roster loading…</p></div></section>
+    <section id="email-usage" class="view">
+      <div class="section-heading"><div><p class="eyebrow">SUPER ADMIN</p><h2>Email usage</h2><p id="mail-status" role="status"></p></div><button class="secondary" id="mail-refresh">Refresh</button></div>
+      <div id="mail-body" hidden>
+        <div class="mail-grid">
+          <article><span>Daily budget used or reserved</span><strong id="mail-used"></strong><progress id="mail-meter" max="100" value="0"></progress><small id="mail-left"></small></article>
+          <article><span>Accepted today</span><strong id="mail-sent"></strong><small>Resend accepted these queued messages. Inbox delivery is separate.</small></article>
+          <article><span>Waiting or in progress</span><strong id="mail-queued"></strong><small id="mail-due"></small></article>
+          <article><span>Failed or expired</span><strong id="mail-failed"></strong><small>Created in the last seven days</small></article>
+        </div>
+        <div class="audit-event"><h3>Delivery priorities</h3><p>Daily limits reset at midnight UTC. Routine sends stop at 74 attempts. Five more slots are available for urgent mail, then 16 for reminders. Five slots stay in reserve. Signups remain open.</p><p id="mail-provider"></p><a href="https://resend.com/settings/usage" target="_blank" rel="noopener noreferrer">Check provider usage</a></div>
+        <div class="audit-event"><h3>Queue activity</h3><div style="overflow-x:auto"><table><thead><tr><th>Notification</th><th>Accepted today</th><th>Waiting</th><th>Failed or expired · 7 days</th><th>Issue</th></tr></thead><tbody id="mail-rows"></tbody></table></div><p class="muted" id="mail-empty">No recent queue activity.</p></div>
+      </div>
+    </section>
     <section id="audit" class="view"><div class="section-heading"><div><p class="eyebrow">SUPER ADMIN</p><h2>Organization audit log</h2><p class="muted">Immutable record of roster, schedule, assignment, attendance, request, counseling, and notification activity.</p></div><button class="secondary" id="refresh-audit-log" type="button">Refresh log</button></div><div class="audit-filters"><input id="audit-log-search" type="search" placeholder="Search actor, action, or record"><select id="audit-log-type" aria-label="Filter audit log"><option value="">All activity</option></select></div><div id="audit-log-list" class="audit-log"><p class="muted">Audit log is available only to the Super Admin.</p></div></section>
     <section id="assignment-notes" class="view"><div class="section-heading"><div><p class="eyebrow">SUPER ADMIN</p><h2>Member assignment notes</h2><p class="muted">Review every submitted member note before making manual assignments. Notes are guidance only; members may still be assigned.</p></div><button class="secondary" id="refresh-assignment-notes" type="button">Refresh notes</button></div><div class="assignment-notes-filters"><input id="assignment-notes-search" type="search" placeholder="Search member or note"><select id="assignment-notes-classification" aria-label="Filter by classification"><option value="">All classifications</option><option value="GMC">GMC</option><option value="POC">POC</option><option value="CADRE">Cadre</option></select></div><div id="assignment-notes-list" class="assignment-notes-list"><p class="muted">Assignment notes are available only to the Super Admin.</p></div></section>
 
@@ -85,15 +99,16 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=20260922"></script>
-  <script src="app.js?v=20261213-capacity"></script>
+  <script src="app.js?v=20261213-queue"></script>
   <script src="period.js?v=20261213-weekdays"></script>
-  <script src="live-auth.js?v=20261213-capacity"></script>
+  <script src="live-auth.js?v=20261213-queue"></script>
   <script src="coverage.js?v=20261212-month-range"></script>
-  <script src="roster.js?v=20261212-invitation-status"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
+  <script src="roster.js?v=20261213-queue"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
+  <script src="email-usage.js?v=20261213-queue"></script>
   <script src="audit-log.js?v=20261110-super-admin-audit"></script>
   <script src="assignment-notes.js?v=20261213-weekdays"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="reports.js?v=20261213-weekdays"></script>
-  <script src="counseling.js?v=20261213-weekdays"></script>
+  <script src="counseling.js?v=20261213-queue"></script>
   <script src="attendance-live.js?v=20261212-month-range"></script>
 </body></html>

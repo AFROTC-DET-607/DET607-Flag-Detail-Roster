@@ -56,20 +56,11 @@ Deno.serve(async request => {
       html = `<h2>${requestKind === "shift swap" ? "Shift swap" : "Coverage"} confirmed</h2><p>The ${requestKind} for <strong>${detail.detail_type === "REVEILLE" ? "Reveille" : "Retreat"}</strong> on <strong>${fullDate(detail.detail_date)}</strong> has been confirmed.</p><p>Report: <strong>${militaryTime(detail.report_time)}</strong>. Ceremony: <strong>${militaryTime(detail.ceremony_time)}</strong>.</p><p>Sign in to review your updated schedule.</p>`;
     }
 
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) return reply({ error: "Email provider is not configured" }, 500);
-    const { data: recipients } = await admin.from("profiles").select("id,email").in("id", recipientIds);
-    const deliveries = await Promise.all((recipients || []).filter(item => item.email).map(async recipient => {
-      const sent = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: "DET 607 Flag Detail <noreply@mail.det607flagdetail.com>", to: [recipient.email], subject, html }) });
-      if (!sent.ok) { console.error("Request email failed", (await sent.text()).slice(0, 300)); return false; }
-      const deliveredAt = new Date().toISOString();
-      const { error: logError } = await admin.from("notification_outbox").insert({ recipient_id: recipient.id, event_type: `REQUEST_${action}`, entity_type: "SHIFT_REQUEST", entity_id: requestRow.id, scheduled_for: deliveredAt, delivered_at: deliveredAt });
-      if (logError) console.error("Request email sent but notification log insert failed", logError.message);
-      return true;
-    }));
-    const sentCount = deliveries.filter(Boolean).length;
-    if (sentCount !== (recipients?.length || 0)) return reply({ error: "One or more request emails could not be delivered", sent: sentCount, total: recipients?.length || 0 }, 502);
-    return reply({ ok: true, recipients: sentCount });
+    const deliveries=await Promise.all(recipientIds.map(person=>admin.rpc("queue_det_mail",{
+      person,kind_in:"REQUEST_"+action,category_in:"SHIFT_REQUEST",entity_in:requestRow.id,title:subject,body:html
+    })));
+    if(deliveries.some(r=>r.error)) return reply({error:"Some messages could not be queued"},500);
+    return reply({ok:true,queued:true,recipients:deliveries.length});
   } catch (error) {
     return reply({ error: error instanceof Error ? error.message : "Unexpected request notification error" }, 500);
   }

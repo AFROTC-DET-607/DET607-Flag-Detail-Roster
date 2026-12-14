@@ -3,3 +3,9 @@ project_id = "det607-flag-detail-roster"
 # Only the scheduler uses single-use database tickets instead of user JWTs.
 [functions.detail-reminders]
 verify_jwt = false
+
+# Preserve deployed gateway settings. Both handlers validate getUser and roster access.
+[functions.invite-cadet]
+verify_jwt = false
+[functions.send-notification]
+verify_jwt = false

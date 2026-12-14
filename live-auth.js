@@ -143,15 +143,8 @@ function emailDetailDate(date) {
   });
 }
 
-// Supabase schedules reminders directly from active assignments, independently of this email.
-async function sendAssignmentNotification(recipientId, detail, action = 'assigned') {
-  const actionPhrase = action === 'placed' ? 'placed on' : 'assigned to';
-  await deliverNotification({
-    recipientId, eventType: 'ADMIN_ASSIGNMENT', entityType: 'DETAIL', entityId: detail.id,
-    subject: `DET 607 Flag Detail assignment — ${detail.type}, ${emailDetailDate(detail.date)}`,
-    html: `<h2>DET 607 Flag Detail assignment</h2><p>You were ${actionPhrase} <strong>${detail.type}</strong> on <strong>${emailDetailDate(detail.date)}</strong>.</p><p>Report at ${detail.report}; ceremony at ${detail.time}.</p>`
-  });
-}
+// Saved assignments create confirmation jobs server-side, including manual placements.
+
 
 function escapeRosterText(value) {
   return String(value || '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
@@ -516,16 +509,11 @@ async function savePlacement(button, review, cadet, detail, rpc, action) {
     review.setBusy(false);
     return;
   }
-  const notification = sendAssignmentNotification(cadet.id, detail, action);
+
   if (button.isConnected && document.querySelector('#modal').classList.contains('show')) {
-    modal('<div class="placement-result" role="status"><h2>Assignment saved</h2><p></p><small>Sending notification...</small></div><div class="modal-actions"><button type="button" class="primary" data-dismiss-portal-modal>Close</button></div>');
+    modal('<div class="placement-result" role="status"><h2>Assignment saved</h2><p></p><small>Email handled by the queue.</small></div><div class="modal-actions"><button type="button" class="primary" data-dismiss-portal-modal>Close</button></div>');
     const receipt = panel.querySelector('.placement-result');
     receipt.querySelector('p').textContent = cadet.full_name + ' - ' + weekdayDetailDate(detail.date) + ' - ' + detail.type + ' - Report ' + detail.report;
-    const message = receipt.querySelector('small');
-    notification.then(() => { message.textContent = ''; },
-      () => { message.textContent = 'Saved, but email delivery could not be confirmed.'; });
-  } else {
-    notification.catch(() => toast('Saved. Email delivery could not be confirmed.'));
   }
   await refreshAfterAssignment();
 }
@@ -555,7 +543,7 @@ async function saveRosterSlots(slots, detail, onStatus, onSaved) {
     slot.dataset.currentCadetId = member;
     onStatus(slot,'Saved');
     onSaved(member,previous);
-    const notices = [sendAssignmentNotification(member,detail)];
+    const notices = [];
     if (previous) notices.push(deliverNotification({recipientId:previous,eventType:'ASSIGNMENT_UPDATED',entityType:'DETAIL',entityId:detail.id,
       subject:'DET 607 Flag Detail assignment updated - '+detail.type+', '+emailDetailDate(detail.date),
       html:'<p>You are no longer assigned to '+detail.type+' on <strong>'+emailDetailDate(detail.date)+'</strong>.</p>'}));
@@ -1008,16 +996,6 @@ signOutButton?.addEventListener('click', async () => {
   signOutButton.disabled = false;
 });
 
-async function sendOwnAssignmentEmail(profile, detail) {
-  const role = profile.cadet_type === 'POC' ? 'POC lead' : 'Cadet';
-  await deliverNotification({
-    recipientId: profile.id,
-    eventType: 'ASSIGNMENT_CONFIRMATION', entityType: 'DETAIL', entityId: detail.id,
-    subject: `DET 607 Flag Detail confirmed — ${detail.type}, ${emailDetailDate(detail.date)}`,
-    html: `<h2>Your DET 607 Flag Detail is confirmed</h2><p>You selected and confirmed the <strong>${role}</strong> position for <strong>${detail.type}</strong> on <strong>${emailDetailDate(detail.date)}</strong>.</p><p>Report: ${detail.report}. Ceremony: ${detail.time}.</p>`
-  });
-}
-
 window.signup = async detailId => {
   const profile = window.det607CurrentProfile;
   const detail = data.details.find(item => item.id === detailId);
@@ -1043,8 +1021,6 @@ window.signup = async detailId => {
     button.disabled = true; button.textContent = 'Confirming…';
     const { error } = await supabaseClient.rpc('claim_open_detail', { target_detail_id: detailId });
     if (error) { button.disabled = false; button.textContent = 'Yes, confirm this shift'; return toast(error.message.includes('assignments_detail_id_cadet_id_key') ? 'This shift was previously removed. Refresh once and select it again.' : error.message); }
-    try { await sendOwnAssignmentEmail(profile, detail); }
-    catch (notificationError) { toast(`Shift confirmed, but the email could not be sent: ${notificationError.message}`); }
     close();
     const { data: { session } } = await supabaseClient.auth.getSession();
     await applySession(session);
@@ -1083,43 +1059,12 @@ async function publishSelectedMonth(monthKey) {
   const selected = new Date(`${monthKey}T12:00`);
   const publishLabel = selected.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const {total}=scheduleCapacity(overviewMonth(monthKey),[]);
-  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday, ${total/2} days × 2 details = ${total} details. Before blocks, that allows ${total*3} GMC + ${total} POC = ${total*4} positions. Active cadets will be notified and eligible cadets can claim open slots.`)) return;
+  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday, ${total/2} days × 2 details = ${total} details. Before blocks, that allows ${total*3} GMC + ${total} POC = ${total*4} positions. Publication emails will be queued for active cadets and eligible cadets can claim open slots.`)) return;
   const { data, error } = await supabaseClient.rpc('publish_month_schedule', { target_month: monthKey });
   if (error) return toast(error.message);
-  const published = Array.isArray(data) ? data[0] : data;
-  // Reveal the month template immediately. Notification delivery must never
-  // delay the newly published Reveille and Retreat details from appearing.
   const { data: { session } } = await supabaseClient.auth.getSession();
   await applySession(session);
-  toast(`Schedule published. The ${publishLabel} template is ready for sign-up; notification delivery is starting.`);
-  void (async () => {
-    const recipients = published?.recipient_ids || [];
-    const batchSize = 50;
-    let queued = 0;
-    for (const [index, recipientId] of recipients.entries()) {
-      try {
-        const batchNumber = Math.floor(index / batchSize);
-        let scheduledAt;
-        if (batchNumber > 0) {
-          const scheduled = new Date();
-          scheduled.setDate(scheduled.getDate() + batchNumber);
-          scheduled.setHours(10, 0, 0, 0);
-          if (scheduled <= new Date()) scheduled.setDate(scheduled.getDate() + 1);
-          scheduledAt = scheduled.toISOString();
-        }
-        await deliverNotification({
-          recipientId, eventType: 'SCHEDULE_PUBLISHED', entityType: 'SCHEDULE', entityId: published.schedule_id,
-          ...(scheduledAt ? { scheduledAt } : {}),
-          subject: `DET 607 ${publishLabel} Flag Detail schedule is open`,
-          html: `<h2>${publishLabel} Flag Detail schedule is open</h2><p>The <strong>${publishLabel}</strong> DET 607 flag-detail schedule is now published and available in the portal.</p><p>Eligible GMC and POC positions are <strong>first come, first served</strong>. Sign in to review Reveille and Retreat details and claim an eligible open position.</p><p>Once confirmed, the shift becomes part of your schedule.</p>`
-        });
-        queued += 1;
-      } catch (notificationError) {
-        console.error('Could not send a schedule publication email.', notificationError);
-      }
-    }
-    console.info(`Schedule publication notifications queued: ${queued} of ${recipients.length}.`);
-  })();
+  toast(publishLabel+' published. Signups are open. Check Email usage for notification progress.');
 }
 
 function publishCurrentMonth() {

@@ -43,15 +43,16 @@ Deno.serve(async request => {
     }
     const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(caller.admin_level || "");
     const isPoc = caller.cadet_type === "POC";
-    const ownAssignmentEmail = recipientId === user.id && ["ASSIGNMENT_CONFIRMATION", "DETAIL_REMINDER"].includes(String(eventType));
+    // Compatibility for cached clients. Database triggers own these messages.
+    if (["ASSIGNMENT_CONFIRMATION","ADMIN_ASSIGNMENT","SCHEDULE_PUBLISHED","DETAIL_REMINDER"].includes(eventType))
+      return json({ok:true,queued:true});
+    if (scheduledAt) return json({error:"Scheduling is managed by the queue"},400);
+    const service=createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const counselingEmail = eventType === "COUNSELING_SIGNATURE_REQUEST" && entityType === "counseling_case";
-    if (scheduledAt && eventType !== "DETAIL_REMINDER") return json({ error: "Only detail reminders may be scheduled" }, 400);
-
-    let subject = subjectInput;
-    let html = htmlInput;
+    let subject=subjectInput, html=htmlInput;
     if (counselingEmail) {
       if (!isAdmin && !isPoc) return json({ error: "POC or administrator access is required" }, 403);
-      const { data: caseRow, error: caseError } = await userClient.from("counseling_cases")
+      const { data: caseRow, error: caseError } = await service.from("counseling_cases")
         .select("id,cadet_id,initiated_by,status").eq("id", entityId).maybeSingle();
       if (caseError || !caseRow || caseRow.cadet_id !== recipientId || caseRow.status !== "AWAITING_CADET_SIGNATURE") {
         return json({ error: "This counseling notice is unavailable" }, 404);
@@ -60,56 +61,11 @@ Deno.serve(async request => {
       // Never accept arbitrary POC-supplied markup or counseling facts.
       subject = "DET 607 Counseling Awaiting Your Signature";
       html = `<h2>Counseling awaiting your signature</h2><p>You have a counseling record that requires your attention and signature.</p><p>Please sign in to DET 607 Flag Detail Management to review and sign it.</p><p><a href="https://det607flagdetail.com/?counseling=${encodeURIComponent(String(entityId))}">Review and sign counseling</a></p><p>This email does not include counseling details to protect your privacy.</p>`;
-    } else if (ownAssignmentEmail) {
-      if (entityType !== "DETAIL") return json({ error: "Assignment notifications must reference a detail" }, 400);
-      const { data: assignment, error: assignmentError } = await userClient.from("assignments")
-        .select("id").eq("detail_id", entityId).eq("cadet_id", user.id).is("removed_at", null).maybeSingle();
-      if (assignmentError || !assignment) return json({ error: "You are not assigned to that detail" }, 403);
-    } else if (!isAdmin) {
-      return json({ error: "Administrator access is required to notify another roster member" }, 403);
+    } else if (!isAdmin || !["DETAIL_BLOCKED","DETAIL_TIME_UPDATED","DETAIL_ATTENTION_UPDATED","ASSIGNMENT_UPDATED"].includes(eventType)) {
+      return json({error:"Administrator access required"},403);
     }
-
-    const { data: recipient, error: recipientError } = await userClient.from("profiles")
-      .select("email,active").eq("id", recipientId).maybeSingle();
-    if (recipientError || !recipient?.active || !recipient.email) return json({ error: "Recipient unavailable" }, 404);
-
-    let scheduledFor: string | null = null;
-    if (scheduledAt) {
-      const requestedTime = new Date(String(scheduledAt));
-      const now = new Date();
-      if (Number.isNaN(requestedTime.getTime()) || requestedTime <= now) return json({ error: "A reminder must be scheduled in the future" }, 400);
-      if (requestedTime.getTime() - now.getTime() > 30 * 24 * 60 * 60 * 1000) return json({ error: "Reminders can be scheduled up to 30 days ahead" }, 400);
-      scheduledFor = requestedTime.toISOString();
-    }
-
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) return json({ error: "Email provider is not configured" }, 500);
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({ from: "DET 607 Flag Detail <noreply@mail.det607flagdetail.com>", to: [recipient.email], subject, html, ...(scheduledFor ? { scheduled_at: scheduledFor } : {}) }),
-    });
-    if (!response.ok) {
-      const providerError = (await response.text()).slice(0, 300);
-      console.error("Email provider rejected request", providerError);
-      return json({ error: "Email provider rejected the notification" }, 502);
-    }
-
-    const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>;
-    const serviceKey = Object.values(secretKeys).find(value => typeof value === "string") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (serviceKey) {
-      const service = createClient(url, serviceKey);
-      const now = new Date().toISOString();
-      const { error: logError } = await service.from("notification_outbox").insert({
-        recipient_id: recipientId, event_type: eventType, entity_type: entityType, entity_id: entityId,
-        scheduled_for: scheduledFor || now, delivered_at: scheduledFor ? null : now,
-      });
-      if (logError) console.error("Email sent but notification log insert failed", logError.message);
-    } else {
-      console.error("Email sent but notification log service credential is not configured");
-    }
-    return json({ ok: true });
+    const {error}=await service.rpc("queue_det_mail",{person:recipientId,kind_in:eventType,category_in:entityType,entity_in:entityId,title:subject,body:html});
+    return error ? json({error:"Unable to queue notification"},500) : json({ok:true,queued:true});
   } catch (error) {
     console.error("Notification failed", error);
     return json({ error: "Notification could not be sent. Check the request and try again." }, 500);

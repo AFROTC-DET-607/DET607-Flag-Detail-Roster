@@ -4,15 +4,15 @@ const src=require('node:module').stripTypeScriptTypes(worker.slice(worker.indexO
 const browser=fs.readFileSync('live-auth.js','utf8');
 assert.doesNotMatch(browser,/scheduleAssignmentReminder/);
 let handle,failed=true;
-const jobs=[24,1].map(hours_before=>({id:'id'+hours_before,hours_before,email:'mock@example.org',detail_type:'REVEILLE',report_time:'08:25:00',ceremony_time:'08:30:00',detail_date:'2027-02-01'}));
+const jobs=[24,1].map(hours_before=>({id:'id'+hours_before,hours_before,kind:'DETAIL_REMINDER',email:'mock@example.org',detail_type:'REVEILLE',report_time:'08:25:00',ceremony_time:'08:30:00',detail_date:'2027-02-01'}));
 const results=[],sent=[];
 vm.runInNewContext(src,{
   Deno:{serve:fn=>handle=fn,env:{get:()=> 'test'}},Response,AbortSignal,setTimeout:fn=>fn(),
   createClient:()=>({rpc:async(name,args)=>{
     if(name==='claim_detail_reminders')return args.ticket.startsWith('0')?{error:{code:'denied'}}:{data:{mode:'send',jobs}};
-    assert.equal(name,'finish_detail_reminder');results.push(args);return {};
+    assert.equal(name,'complete_det_mail');results.push(args);return {};
   }}),
-  fetch:async(url,args)=>{sent.push(args);return {ok:!failed,status:429}}
+  fetch:async(url,args)=>{sent.push(args);return {ok:!failed,status:429,json:async()=>({})}}
 });
 (async()=>{
  const run=ticket=>handle({method:'POST',json:async()=>({ticket})});

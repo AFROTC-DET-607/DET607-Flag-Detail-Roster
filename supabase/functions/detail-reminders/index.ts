@@ -16,52 +16,56 @@ function message(job: Record<string,any>) {
   };
 }
 
+function quota(response:Response,name:string) {
+  const value=response.headers?.get("x-resend-"+name+"-quota");
+  return value && /^\d+$/.test(value) ? Number(value) : null;
+}
+
 const wait = () => new Promise(resolve=>setTimeout(resolve,600));
 Deno.serve(async request=>{
   if(request.method!=="POST") return new Response(null,{status:405});
   const {ticket}=await request.json().catch(()=>({})) || {};
   if(typeof ticket!=="string" || !/^[0-9a-f-]{36}$/.test(ticket)) return new Response(null,{status:403});
   const client=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const {data,error}=await client.rpc("claim_detail_reminders",{ticket});
-  if(error || !data) return Response.json({error:error?.code||"denied"},{status:403});
   const key=Deno.env.get("RESEND_API_KEY");
   if(!key) return Response.json({error:"provider missing"},{status:503});
-  const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
-  if(data.mode==="reconcile"){
-    // Read-only provider check for reminders scheduled by the former browser workflow.
-    const matches=new Set<string>();
-    let after="";
-    for(let page=0;page<10;page++){
-      const res=await fetch("https://api.resend.com/emails?limit=100"+after,{headers,signal:AbortSignal.timeout(5000)});
-      if(!res.ok) return Response.json({provider:res.status},{status:502});
-      const items=await res.json();
-      for(const item of items.data){
-        if(!item.scheduled_at || ["canceled","cancelled","failed"].includes(item.last_event)) continue;
-        for(const job of data.jobs){
-          if(item.to.includes(job.email) && Date.parse(item.scheduled_at)===Date.parse(job.due)
-            && item.subject===message(job).subject) matches.add(job.id);
-        }
-      }
-      if(!items.has_more || matches.size===data.jobs.length) break;
-      after="&after="+items.data.at(-1).id;
-      await wait();
-    }
-    const result=await client.rpc("import_detail_reminders",{job_ids:[...matches]});
-    return Response.json({checked:data.jobs.length,existing:result.data,error:result.error?.code});
-  }
+  const {data,error}=await client.rpc("claim_detail_reminders",{ticket});
+  if(error || !data) return Response.json({error:"denied"},{status:403});
   if(data.mode!=="send") return Response.json({ready:true});
   let accepted=0;
   for(const job of data.jobs){
     if(job!==data.jobs[0]) await wait();
-    let failure=null;
+    let failure:string|null=null, daily:number|null=null, monthly:number|null=null;
+    const auth=job.kind==="INVITE" || job.kind==="PASSWORD_RESET";
     try{
+      const payload=job.kind==="DETAIL_REMINDER" ? message(job) : {
+        from:"DET 607 Flag Detail <noreply@mail.det607flagdetail.com>",to:[job.email],subject:job.subject,html:job.html
+      };
+      if(auth){
+        // No login tokens are stored in the queue, logs, or usage dashboard.
+        const mode=job.kind==="INVITE"?"invite":"recovery";
+        const options={redirectTo:"https://det607flagdetail.com/?"+mode+"=1"};
+        const {data:link,error}=await client.auth.admin.generateLink({type:"recovery",email:job.email,options});
+        if(error || !link.properties?.hashed_token || link.user?.id!==job.member) throw Error("link failed");
+        const url="https://det607flagdetail.com/?"+mode+"=1&amp;type=recovery&amp;token_hash="+encodeURIComponent(link.properties.hashed_token);
+        payload.html=payload.html.replace('href="DET607_SECURE_LINK"','href="'+url+'"');
+      }
       const res=await fetch("https://api.resend.com/emails",{method:"POST",
-        headers:{...headers,"Idempotency-Key":"det607-reminder-"+job.id},
-        body:JSON.stringify(message(job)),signal:AbortSignal.timeout(5000)});
-      if(!res.ok) failure="provider "+res.status;
-    }catch{ failure="network error"; }
-    const result=await client.rpc("finish_detail_reminder",{job:job.id,ticket,failure});
+        headers:{Authorization:"Bearer "+key,"Content-Type":"application/json",
+          "Idempotency-Key":"det607-reminder-"+job.id+(auth?"-"+ticket:"")},
+        body:JSON.stringify(payload),signal:AbortSignal.timeout(5000)});
+      daily=quota(res,"daily"); monthly=quota(res,"monthly");
+      if(!res.ok) {
+        failure="provider "+res.status;
+        if(res.status===429){
+          const reason=await res.json().catch(()=>({}));
+          if(["daily_quota_exceeded","monthly_quota_exceeded"].includes(reason.name)) failure=reason.name;
+        }
+      }
+    }catch(e){failure=e instanceof Error && e.message==="link failed"?"link failed":"network error";}
+    const result=await client.rpc("complete_det_mail",{job:job.id,ticket,failure,daily,monthly});
     if(!failure && !result.error) accepted++;
+    if(result.error || (daily!==null && daily>=95) || (monthly!==null && monthly>=3000) || failure?.endsWith("quota_exceeded")) break;
   }
   return Response.json({claimed:data.jobs.length,accepted});
 });
