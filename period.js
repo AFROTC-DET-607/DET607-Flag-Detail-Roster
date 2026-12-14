@@ -20,7 +20,22 @@ const portalPeriod = (() => {
   let revision = 0;
   const inRange = date => !bounds || (date >= bounds.start && date <= bounds.end);
   const label = date => portalDate(date,'year');
+  function options(open) {
+    el('period-options').hidden = !open;
+    el('period-toggle').setAttribute('aria-expanded',String(open));
+    if (open && bounds) {
+      el('overview-start').value = bounds.start;
+      el('overview-end').value = bounds.end;
+      el('overview-end').setCustomValidity('');
+      updateDateHints();
+    }
+  }
+  el('period-toggle').onclick = () => options(el('period-options').hidden);
+  el('period-options').onkeydown = event => {
+    if (event.key === 'Escape') { options(false); el('period-toggle').focus(); }
+  };
   function showPage(id) {
+    options(false);
     el('operations-period').hidden = !['dashboard','schedule','open','requests','attendance','reports'].includes(id);
   }
   function choose(term, next, selection) {
@@ -35,8 +50,16 @@ const portalPeriod = (() => {
     key = next;
     bounds = range;
     el('view-semester').value = term?.id || '';
-    el('period-summary').textContent = (failed ? 'Semester unavailable' : active ? 'Active semester · '+active.label : 'No active semester') +
-      (term && !term.active ? ' · Preview' : '')+'  |  '+label(range.start)+' – '+label(range.end);
+    const current = window.det607PortalToday().slice(0,7);
+    const custom = range.start !== limits.start || range.end !== limits.end;
+    const full = overviewMonth(key+'-01');
+    const semester = failed ? 'Semester unavailable' : term ? term.label+(term.active ? '' : ' · Preview') :
+      active ? 'All months' : 'No active semester';
+    el('period-summary').textContent = semester + (range.start !== full.start || range.end !== full.end
+      ? ' · '+label(range.start)+' – '+label(range.end) : '');
+    el('overview-reset').hidden = !custom;
+    el('period-today').hidden = key === current;
+    el('period-current').hidden = !active || active.id === term?.id;
     const first = term?.start_date.slice(0,7) || '';
     const last = term?.end_date.slice(0,7) || '';
     for (const id of ['period-month','schedule-month','open-month']) {
@@ -62,8 +85,9 @@ const portalPeriod = (() => {
     document.dispatchEvent(new CustomEvent('det607:period'));
   }
   function changeMonth(next) {
+    options(false);
     if (!/^\d{4}-(0[1-9]|1[012])$/.test(next) || !periodBounds(viewed,next)) {
-      choose(viewed,key);
+      choose(viewed,key,bounds);
       return toast('Choose a month in the displayed semester or switch semesters.');
     }
     choose(viewed,next);
@@ -117,11 +141,12 @@ const portalPeriod = (() => {
   }
   el('previous-month').onclick = () => changeMonth(adjacentMonth(key,-1));
   el('next-month').onclick = () => changeMonth(adjacentMonth(key,1));
-  el('period-current').onclick = goActive;
-  el('overview-reset').onclick = () => choose(viewed,key);
+  el('period-current').onclick = () => { goActive(); options(false); };
+  el('overview-reset').onclick = () => { choose(viewed,key); options(false); };
   el('period-today').onclick = () => {
     const current = window.det607PortalToday().slice(0,7);
-    choose(viewed && periodBounds(viewed,current) ? viewed : undefined,current);
+    choose(active && periodBounds(active,current) ? active : terms.find(t => periodBounds(t,current)),current);
+    options(false);
   };
   const form = el('overview-range');
   const endInput = el('overview-end');
@@ -134,6 +159,7 @@ const portalPeriod = (() => {
       return endInput.reportValidity();
     }
     choose(viewed,key,{start,end});
+    if (bounds.start === start && bounds.end === end) { options(false); el('period-toggle').focus(); }
   };
   return {load,showPage,inRange,changeMonth,get range(){return bounds},get terms(){return terms},
     get semester(){return viewed},get active(){return active},get failed(){return failed}};

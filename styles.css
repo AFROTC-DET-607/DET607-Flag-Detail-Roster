@@ -322,13 +322,7 @@
   #overview-range button { padding:10px 6px }
 }
 
-#operations-period {
-  display:flex; align-items:flex-end; flex-wrap:wrap; gap:14px; padding:18px;
-  background:#e6f1fa; border-left:4px solid #1262a0; margin:0 0 18px;
-}
 #operations-period[hidden], #counseling-semester-admin[hidden] {display:none!important}
-.period-info {display:grid; gap:6px; flex:1 1 230px; align-self:center}
-.period-info small {color:#38566e; overflow-wrap:anywhere}
 #operations-period label {display:grid; gap:5px; font-size:13px; font-weight:600; min-width:0}
 #operations-period :is(input,select), #overview-range input, #active-counseling-semester {
   background:white; color:#102a43; border:1px solid #c8d9e8; border-radius:7px;
@@ -340,7 +334,7 @@
 #active-semester-summary {flex-basis:100%}
 #previous-month:disabled,#next-month:disabled {opacity:.4;cursor:default}
 @media(max-width:650px){
-  #operations-period {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}
+
   #operations-period :is(input,select), #overview-range input,#active-counseling-semester {width:100%;font-size:16px;padding:8px}
   #counseling-semester-admin .panel-title {display:grid;gap:10px}
   #counseling-semester-admin .semester-controls>* {width:100%}
@@ -350,15 +344,7 @@
 #counseling-semester-admin[open] summary {margin-bottom:14px}
 #schedule-month[hidden],#open-month[hidden]{display:none!important}
 
-#operations-period #overview-range {
-  flex:1 0 100%; margin:0; padding-top:12px; border-top:1px solid #c9ddeb;
-}
-#overview-range button {min-height:44px}
-@media(max-width:650px) {
-  #operations-period #overview-range {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  #overview-range button[type=submit] {grid-column:1/-1}
-  #operations-period #overview-range input {box-sizing:border-box; min-width:0; padding:6px}
-}
+
 
 /* Keep each save result beside its own roster choice, even on narrow screens. */
 .roster-choice {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; margin:7px 0}
@@ -392,3 +378,43 @@
 .audit-pages button:disabled{opacity:.48;cursor:default}
 .audit-event small{overflow-wrap:anywhere}
 @media(max-width:720px){.audit-filters label{display:flex;align-items:center}.audit-filters label select{flex:1}.audit-pages button{min-height:44px}.audit-pages{justify-content:center}}
+
+#operations-period {
+  padding:12px 16px; background:#e6f1fa; border-left:4px solid #1262a0; margin:0 0 18px;
+}
+.period-strip,.period-tools,.term-choice,#period-options {
+  display:flex; align-items:center; flex-wrap:wrap; gap:12px;
+}
+.period-stepper {
+  display:grid; grid-template-columns:44px minmax(0,180px) 44px; align-items:center;
+  background:white; border:1px solid #c8d9e8; border-radius:8px; max-width:100%;
+}
+#operations-period #period-month {
+  border:0; border-radius:0; background:transparent; width:100%; font:700 15px Manrope,sans-serif; padding:4px;
+}
+.period-stepper button {background:transparent;border:0;font:24px/1 sans-serif;color:#125d97;min-height:44px}
+.period-stepper button:hover:enabled {background:#f1f7fc}
+#period-summary {color:#38566e;font-size:13px;overflow-wrap:anywhere}
+.period-tools {margin-left:auto}
+#operations-period button {min-height:44px}
+#period-toggle::after {content:"";display:inline-block;width:6px;height:6px;margin:0 2px 3px 10px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#period-toggle[aria-expanded=true]::after {transform:rotate(225deg);margin-bottom:0}
+#period-options {align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid #c9ddeb;gap:16px}
+.term-choice {align-items:end}
+#operations-period #overview-range {margin:0}
+#schedule .toolbar {justify-content:flex-end}
+#schedule .toolbar:has(>div[hidden]) {display:none}
+#schedule .toolbar>div:not([hidden]) {display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:700px){
+  #operations-period {padding:10px}
+  .period-strip,.term-choice,#period-options {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .period-stepper {grid-template-columns:44px minmax(0,1fr) 44px}
+  #operations-period #period-month {font-size:16px;text-align:center}
+  .period-tools {margin:0;gap:4px 12px}
+  #period-toggle {margin-left:auto}
+  #period-summary {text-align:center;font-size:12px}
+  #operations-period #overview-range {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #overview-range button[type=submit] {grid-column:1/-1}
+  #operations-period #overview-range input {box-sizing:border-box;min-width:0;padding:5px;width:100%}
+  #schedule .toolbar>div:not([hidden]) button {flex:1 1 125px}
+}
