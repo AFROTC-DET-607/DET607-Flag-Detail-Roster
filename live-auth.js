@@ -1115,40 +1115,6 @@ function selectScheduleMonth(value) {
   syncScheduleMonthPicker();
 }
 
-async function publishSelectedMonth(monthKey) {
-  const selected = new Date(`${monthKey}T12:00`);
-  const publishLabel = selected.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const {total}=scheduleCapacity(overviewMonth(monthKey),[]);
-  if (!confirm(`Publish the ${publishLabel} schedule? Monday through Thursday, ${total/2} days × 2 details = ${total} details. Before blocks, that allows ${total*3} GMC + ${total} POC = ${total*4} positions. Publication emails will be queued for active cadets and eligible cadets can claim open slots.`)) return;
-  const { data, error } = await supabaseClient.rpc('publish_month_schedule', { target_month: monthKey });
-  if (error) return toast(error.message);
-  const { data: { session } } = await supabaseClient.auth.getSession();
-  await applySession(session);
-  toast(publishLabel+' published. Signups are open. Check Email usage for notification progress.');
-}
-
-function publishCurrentMonth() {
-  const current = scheduleMonthValue();
-  const term = window.det607Period.semester;
-  if (!term || window.det607Period.failed) return toast('Select a semester before publishing.');
-  modal(`<p class="eyebrow">SCHEDULE PUBLICATION</p><h2>Choose a month to publish</h2><p>Publishing creates Reveille and Retreat Monday through Thursday in the displayed semester. Each detail has three GMC slots and one POC lead slot.</p><div class="form-row"><label for="publish-month">Schedule month</label><input id="publish-month" type="month" value="${current}" min="${term.start_date.slice(0,7)}" max="${term.end_date.slice(0,7)}"></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-publish-month">Continue</button></div>`);
-  document.querySelector('#confirm-publish-month').onclick = () => {
-    const monthKey = monthKeyFromSelection(document.querySelector('#publish-month').value);
-    if (!monthKey) return toast('Select a schedule month.');
-    const period = window.det607Period;
-    const key = monthKey.slice(0,7);
-    const term = period.semester;
-    if (!term || !periodBounds(term,key)) return toast('Choose a month in the semester displayed on Overview.');
-    if (key < easternDateKey().slice(0,7)) return toast('Choose the current month or a future month.');
-    const range = periodBounds(term,key), full = overviewMonth(monthKey);
-    if (range.start !== full.start || range.end !== full.end) return toast('Publication creates a full month. This month extends outside the semester.');
-    close();
-    window.det607Period.changeMonth(monthKey.slice(0, 7));
-    publishSelectedMonth(monthKey);
-  };
-}
-
-document.querySelector('#publish').onclick = publishCurrentMonth;
 function resetSelectedMonthSchedule() {
   const monthKey = scheduleMonthValue();
   const full = overviewMonth(monthKey+'-01'), range = window.det607Period.range;
@@ -1232,6 +1198,7 @@ async function blockScheduleDate(initialDate = '') {
   if (window.det607CurrentProfile?.admin_level !== 'SUPER_ADMIN') return toast('Only the Super Admin can block a schedule date.');
   const selectedMonth = scheduleMonthValue(), firstDay = `${selectedMonth}-01`, lastDay = new Date(year, month + 1, 0).getDate();
   const available = data.details.filter(detail => window.det607Period.inRange(detail.date) && !detail.blocked).map(detail => detail.date);
+  if (!data.details.some(d=>d.date.startsWith(selectedMonth))) return document.querySelector("#publish").click();
   const fallback = available.find(date => new Date(`${date}T12:00`) >= new Date(new Date().setHours(0,0,0,0))) || available[0] || `${selectedMonth}-${String(Math.min(1 + ((8 - new Date(`${firstDay}T12:00`).getDay()) % 7), lastDay)).padStart(2, '0')}`;
   modal(`<p class="eyebrow">SCHEDULE AVAILABILITY</p><h2>Block a date</h2><p>Choose a weekday in ${new Date(`${firstDay}T12:00`).toLocaleDateString('en-US',{month:'long',year:'numeric'})}. The reason will be displayed to cadets, and this date cannot be selected for a flag detail.</p><div class="form-row"><label>Date</label><input id="block-input" type="date" min="${firstDay}" max="${selectedMonth}-${String(lastDay).padStart(2, '0')}" value="${initialDate || fallback}"></div><div class="form-row"><label>Reason</label><input id="block-reason" placeholder="Holiday, closure, training event, or other reason" required></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-block-date">Confirm block</button></div>`);
   updateDateHints();
