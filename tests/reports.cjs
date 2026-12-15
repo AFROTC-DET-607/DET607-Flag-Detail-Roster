@@ -48,7 +48,7 @@ assert.equal(r.followUp.length,0);
 data.attendance=[];
 assert.equal(rows().followUp.length,1);
 console.log('Report checks passed');
-// Compare completed days only, with no previous assignments leaking into standard reports.
+// Only the selected month contributes. Future assignments count toward participation only.
 data.profiles[0].flight_name='Alpha';
 data.profiles[0].class_level=100;
 data.profiles.push({id:2,active:true,cadet_type:'POC',full_name:'Test 2',flight_name:'Alpha',class_level:300});
@@ -60,13 +60,18 @@ data.attendance=[{assignment_id:5,status:'NO_SHOW',confirmed_at:'2026-11-01'},
  {assignment_id:1,status:'LATE',confirmed_at:'2026-12-08'},{assignment_id:6,status:'PENDING'}];
 const report=rows();
 assert.equal(report.assignments.length,3);
-const progress=(group,metric)=>report.progress.find(r=>r.Group===group&&r.Metric===metric);
-assert.equal(progress('Flight · Alpha','Attendance')['Change (pp)'],100);
-assert.equal(progress('All selected','Reviewed')['Current %'],50);
-assert.equal(progress('GMC · AS 100','Self-signup')['Change (pp)'],-100);
-assert.equal(progress('POC','Attendance')['Current %'],'—');
-assert.equal(progress('All selected','Participation').Through,'2026-12-11');
-assert.equal(progress('All selected','Participation')['Prior through'],'2026-11-11');
+const group=name=>report.progress.find(r=>r.Group===name);
+assert.equal(group('Flight · Alpha').Attendance,1);
+assert.equal(group('All selected').Reviewed,0.5);
+assert.equal(group('All selected')['Self-signup'],1/3);
+assert.equal(group('GMC · AS 100')['Self-signup'],0);
+assert.equal(group('POC').Attendance,null);
+assert.equal(group('All selected').Month,'2026-12');
 assert.equal(rows({classification:'GMC'}).progress.some(r=>r.Group==='POC'),false);
-assert.equal(rows({from:'2026-12-20'}).progress.length,0);
-console.log('Progress rates, group filters, partial periods and missing denominators passed');
+const november=rows({month:'2026-11'}).progress.find(r=>r.Group==='All selected');
+assert.equal(november['No-show'],1);
+assert.equal(november.Participation,0.5);
+assert.equal(november['Self-signup'],1);
+assert.deepEqual(rows({from:'2026-12-20'}).progress,report.progress);
+assert.equal(rows({month:'2027-01'}).progress.length,0);
+console.log('Monthly percentages, group filters, month switching and missing denominators passed');
