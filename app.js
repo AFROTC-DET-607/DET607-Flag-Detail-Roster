@@ -218,6 +218,7 @@ showView = function showPortalView(id) {
   det607ShowView(id);
   if(id==='email-usage') window.loadMailUsage?.();
   window.det607Period?.showPage(id);
+  if(id==='attendance')window.det607RefreshAttendance?.();
   if (id === 'dashboard') {
     resetOverview();
     window.loadCoverageRequests?.();

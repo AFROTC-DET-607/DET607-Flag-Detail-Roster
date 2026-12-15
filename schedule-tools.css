@@ -7,7 +7,7 @@
 #open-details .tag{white-space:normal;line-height:1.35}
 #open-details .card-actions{flex-wrap:wrap}
 #open-details .admin-assigned{color:#865206;background:#fff0c9}
-#open-details .admin-button{background:#16598b}
+#open-details .selected-shift-button{background:var(--green)}
 #open-details .card-actions button{min-height:44px}
 .trend-panel{margin:16px 0;padding:18px;border:1px solid var(--line);background:white;border-radius:10px;min-width:0}
 .trend-panel p{font-size:12px;color:#45617c;line-height:1.6;margin:7px 0}
@@ -36,3 +36,14 @@
 #trend-preview{padding:0 14px;margin:12px 0;color:var(--navy)}
 #trend-preview>summary{padding:13px 0;min-height:44px;color:var(--blue);font-size:14px}
 #trend-content{padding-bottom:10px}
+
+.past-check{padding:7px 0;font-size:12px;display:grid;gap:6px}
+.past-check button{width:100%;min-height:44px}
+#attendance-backlog{background:white;border:1px solid var(--line);border-radius:8px;margin:12px 0}
+#attendance-backlog summary{cursor:pointer;color:var(--blue);font-weight:700;padding:14px}
+.attendance-item .attendance-actions{display:grid;gap:6px}
+@media(max-width:960px){
+ .attendance-item{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .attendance-item .attendance-actions{grid-column:1/-1}
+ .attendance-actions button{min-height:44px}
+}

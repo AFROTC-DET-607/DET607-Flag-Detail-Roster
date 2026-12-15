@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261213-compact"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261212-report-refresh">
   <link rel="stylesheet" href="month-planner.css?v=20261214-draft">
-  <link rel="stylesheet" href="schedule-tools.css?v=20261214-fold">
+  <link rel="stylesheet" href="schedule-tools.css?v=20261214-checkin">
 </head>
 <body>
   <div id="session-loading">
@@ -83,7 +83,7 @@
     </section>
     <section id="schedule" class="view"><div class="toolbar"><strong id="month-title" hidden></strong><input id="schedule-month" hidden type="month"><div><button class="secondary" id="reset-month-schedule" hidden>Reset selected month</button><button class="secondary" id="edit-times">Edit default times</button><button class="primary" id="create-detail">Add exception</button></div></div><section class="workload-report" id="schedule-capacity" hidden aria-live="polite"></section><div class="legend"><span><i class="legend-dot ready"></i> Fully staffed</span><span><i class="legend-dot open"></i> Positions open</span><span><i class="legend-dot blocked"></i> Blocked</span></div><section class="workload-report" id="monthly-workload-report" hidden><div class="panel-title"><div><p class="eyebrow">STAFFING REPORT</p><h2>Cadet shift workload</h2><p class="muted">Every active cadet's total for the selected month. Use the zero-shift list to identify cadets who still need a flag detail.</p></div></div><div id="monthly-workload-content"><p class="muted">Loading staffing report…</p></div></section><div class="calendar" id="calendar"></div><section class="monthly-roster-panel"><div class="panel-title"><div><p class="eyebrow">MONTHLY ROSTER</p><h2>Assignments and open positions</h2></div></div><div id="monthly-roster-summary" class="monthly-roster-summary"></div></section></section>
     <section id="open" class="view"><div class="section-heading"><div><p class="eyebrow">SELF-SIGNUP</p><h2>Open flag detail positions</h2><p class="muted">Upcoming details with open positions. View your full month under My schedule.</p></div><div class="open-detail-actions"><input hidden id="open-month" type="month" aria-label="Open details month"><button class="secondary" id="assign-cadet">Assign a cadet</button></div></div><div id="open-details" class="card-list"></div></section>
-    <section id="attendance" class="view"><div class="section-heading"><div><p class="eyebrow">ACCOUNTABILITY</p><h2>Attendance register</h2><p class="muted" id="attendance-description">Cadets check in; POC leads confirm GMCs; administrators confirm POCs.</p></div><button class="primary" id="record-attendance" hidden>Record attendance</button></div><div id="attendance-list" class="attendance-list"></div></section>
+    <section id="attendance" class="view"><div class="section-heading"><div><p class="eyebrow">ACCOUNTABILITY</p><h2>Attendance register</h2><p class="muted" id="attendance-description">Cadets check in; POC leads confirm GMCs; administrators confirm POCs.</p></div><button class="primary" id="record-attendance" hidden>Record attendance</button></div><details id="attendance-backlog" hidden></details><div id="attendance-list" class="attendance-list"></div></section>
     <section id="requests" class="view"><div class="section-heading"><div><p class="eyebrow">COVERAGE</p><h2>Coverage requests</h2><p class="muted">Request coverage for one of your own shifts. Only eligible GMCs or POCs who are not already assigned that day can accept.</p></div><button class="primary" id="new-coverage-request">Request coverage</button></div><div id="request-list" class="card-list"><p class="muted">Coverage requests are loading…</p></div></section>
     <section id="counseling" class="view"><div class="section-heading"><div><p class="eyebrow">COUNSELING RECORDS</p><h2>Counseling & no-show cases</h2><p class="muted" id="counseling-records-note">All semesters are shown. No-show stages follow the semester of the missed detail.</p></div><div class="section-actions"><button class="secondary" id="generate-no-show-case" type="button" hidden>Generate no-show counseling</button><button class="primary" id="new-case">Open counseling case</button></div></div><div id="case-list" class="card-list"></div></section>
     <section id="roster" class="view"><div class="section-heading"><div><p class="eyebrow">ADMINISTRATION</p><h2>Cadet directory</h2><p class="muted">Roster accounts with separate classifications, access levels, class levels, flights, schools, and contact details.</p></div><button class="primary" id="invite-cadet" hidden>Invite cadet</button></div><div class="roster-filters"><input id="roster-search" type="search" placeholder="Search name or email"><select id="roster-classification-filter" aria-label="Filter by classification"><option value="">All classifications</option><option value="GMC">GMC</option><option value="POC">POC</option><option value="CADRE">Cadre</option></select><select id="roster-access-filter" aria-label="Filter by access level"><option value="">All access levels</option><option value="NONE">User</option><option value="ADMIN">Admin</option><option value="SUPER_ADMIN">Super Admin</option></select><select id="roster-level-filter"><option value="">All class levels</option><option value="100">100</option><option value="150">150</option><option value="200">200</option><option value="250">250</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option></select></div><div id="roster-directory" class="roster-directory"><p class="muted">Roster loading…</p></div></section>
@@ -115,9 +115,9 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=20260922"></script>
-  <script src="app.js?v=20261214-personal"></script>
+  <script src="app.js?v=20261214-checkin"></script>
   <script src="period.js?v=20261213-compact"></script>
-  <script src="live-auth.js?v=20261214-personal"></script>
+  <script src="live-auth.js?v=20261214-checkin"></script>
   <script src="my-schedule.js?v=20261214-personal"></script>
   <script src="month-planner.js?v=20261214-draft"></script>
   <script src="coverage.js?v=20261212-month-range"></script>
@@ -128,5 +128,5 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="reports.js?v=20261214-fold"></script>
   <script src="counseling.js?v=20261213-queue"></script>
-  <script src="attendance-live.js?v=20261212-month-range"></script>
+  <script src="attendance-live.js?v=20261214-checkin"></script>
 </body></html>
