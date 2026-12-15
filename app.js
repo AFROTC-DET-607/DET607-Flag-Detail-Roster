@@ -159,7 +159,7 @@ function renderDashboard() {
   $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && (!window.det607Period || window.det607Period.inRange(d.date)) && upcomingDetail(d,today,clock))
     .reduce((total,d) => total + openPositions(d),0);
   const showDetails = (title, list, vacanciesOnly = false) => overviewDialog(title, list.map(d =>
-    `${portalDate(d.date,'year')} · ${d.type} · Report ${d.report} · Ceremony ${d.time} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
+    `${portalDate(d.date,'year')} · ${d.type} · Report ${d.report} · Ceremony ${d.time}${d.origin?" · "+d.origin:""} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
   const showUpcoming = () => showDetails('Upcoming flag details (' + upcoming.length + ')', upcoming);
   const cards = $$('.metrics article');
   function card(index,label,value,caption,link,action) {

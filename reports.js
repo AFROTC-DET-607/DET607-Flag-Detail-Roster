@@ -2,7 +2,9 @@
   const $=selector=>document.querySelector(selector);
   const state={profile:null};
   const reportLabels={roster:'Roster & invitations',inviteStatus:'Invitation follow-up',noShift:'Members without a shift',assignments:'Assignment and signup register',workload:'Member workload totals',openPositions:'Open position report',attendance:'Attendance & check-in',requests:'Coverage & swap requests',counseling:'Counseling summary',notes:'Assignment guidance notes'};
+  reportLabels.progress='Progress by group';
   const columns={
+    progress:['Group','Metric','From','Through','Current','Current %','Prior from','Prior through','Prior','Prior %','Change (pp)'],
     roster:['Name','Classification','Access level','Account status','Invitation sent','Email','Phone','Class level','Flight','School'],
     inviteStatus:['Name','Classification','Email','Phone','Invitation sent','Account status'],
     noShift:['Name','Classification','Class level','Flight','Email','Phone','Month-range shifts'],
@@ -43,6 +45,80 @@
       attendance:$('#report-attendance-status').value,request:$('#report-request-status').value,
       detail:$('#report-detail').value,stage:$('#report-stage').value};
   }
+  function progressDates(filters){
+    const offset=(date,days)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
+    const yesterday=offset(isoToday(),-1), from=filters.from, to=filters.to<yesterday?filters.to:yesterday;
+    if(to<from)return null;
+    const previousEnd=offset(from,-1);
+    const count=(Date.parse(to)-Date.parse(from))/86400000+1;
+    if(from.endsWith('-01') && from.slice(0,7)===to.slice(0,7)){
+      const prior=previousEnd.slice(0,7)+'-01';
+      const end=offset(to,1).endsWith('-01')?previousEnd:offset(prior,count-1);
+      return {from,to,prior,end:end>previousEnd?previousEnd:end};
+    }
+    return {from,to,prior:offset(from,-count),end:previousEnd};
+  }
+  const metrics=['Participation','Self-signup','Attendance','No-show','Reviewed'];
+  function progressRows(data,filters,members){
+    const dates=progressDates(filters);
+    if(!dates)return [];
+    const people=members.filter(p=>['GMC','POC'].includes(p.cadet_type));
+    const groups=new Map();
+    const push=(key,id)=>{if(!groups.has(key))groups.set(key,new Set());groups.get(key).add(id)};
+    for(const p of people){
+      push('All selected',p.id);
+      push(p.cadet_type,p.id);
+      push('Flight · '+(p.flight_name?.trim()||'Unassigned'),p.id);
+      push(p.cadet_type+' · '+(p.class_level?'AS '+p.class_level:'Level unset'),p.id);
+    }
+    const att=new Map(data.attendance.map(r=>[r.assignment_id,r]));
+    function period(from,to){
+      const details=new Set(data.details.filter(d=>!d.blocked && d.detail_date>=from && d.detail_date<=to &&
+        (!filters.detail||filters.detail===d.detail_type)).map(d=>d.id));
+      const assignments=data.assignments.filter(a=>!a.removed_at && details.has(a.detail_id));
+      return ids=>{
+        const shifts=assignments.filter(a=>ids.has(a.cadet_id));
+        const confirmed=shifts.map(a=>att.get(a.id)).filter(r=>r?.confirmed_at && ['ATTENDED','LATE','NO_SHOW','EXCUSED'].includes(r.status));
+        const present=confirmed.filter(r=>['ATTENDED','LATE'].includes(r.status)).length;
+        const absent=confirmed.filter(r=>r.status==='NO_SHOW').length;
+        return [[new Set(shifts.map(a=>a.cadet_id)).size,details.size?ids.size:0],
+          [shifts.filter(a=>a.source==='SELF').length,shifts.length],[present,present+absent],
+          [absent,present+absent],[confirmed.length,shifts.length]];
+      };
+    }
+    const current=period(dates.from,dates.to), prior=period(dates.prior,dates.end);
+    const rate=([n,d])=>d?100*n/d:null;
+    const round=x=>Math.round(x*10)/10;
+    const ratio=([n,d])=>d?n+' / '+d:'—';
+    return [...groups].sort(([a],[b])=>a.localeCompare(b)).flatMap(([Group,ids])=>{
+      const before=prior(ids);
+      return current(ids).map((values,i)=>{
+        const a=rate(values),b=rate(before[i]);
+        return {Group,Metric:metrics[i],From:dates.from,Through:dates.to,'Prior from':dates.prior,'Prior through':dates.end,
+          Current:ratio(values),'Current %':a===null?'—':round(a),Prior:ratio(before[i]),'Prior %':b===null?'—':round(b),
+          'Change (pp)':a===null||b===null?'—':round(a-b)};
+      });
+    });
+  }
+  const progressHelp='Completed days only. Both periods use current roster groups and the selected classification, account and detail filters. Participation counts members assigned at least once. Self-signup is the share of shifts selected personally. Attendance includes late arrivals. Attendance and no-show rates exclude excused and unconfirmed shifts. Reviewed shows the share confirmed, including excused. A dash means there is no denominator. Changes are in percentage points.';
+  function showProgress(rows){
+    const panel=$('#trend-preview');
+    panel.hidden=false;
+    if(!rows.length){panel.textContent='No completed days or eligible GMC and POC members in this selection.';return;}
+    const first=rows[0];
+    const groups=[...new Set(rows.map(row=>row.Group))];
+    const cell=r=>{
+      const value=r['Current %'],change=r['Change (pp)'];
+      const delta=typeof change!=='number'?'No comparison':(change>0?'+':'')+change+' pp';
+      const direction=r.Metric==='No-show'?-change:change;
+      const color=r.Metric==='Self-signup'?'':direction>0?'gain':direction<0?'loss':'';
+      return '<td><b>'+(value==='—'?value:value+'%')+'</b> <span class="'+color+'">'+delta+'</span><small>'+r.Current+' · prior '+r.Prior+'</small></td>';
+    };
+    panel.innerHTML='<h3>Progress by group</h3><p>'+labelDate(first.From)+' – '+labelDate(first.Through)+' compared with '+labelDate(first['Prior from'])+' – '+labelDate(first['Prior through'])+'</p>'+
+      '<div class="trend-table" tabindex="0"><table><thead><tr><th>Group</th>'+metrics.map(m=>'<th>'+m+'</th>').join('')+'</tr></thead><tbody>'+
+      groups.map(group=>'<tr><th scope="row">'+esc(group)+'</th>'+rows.filter(r=>r.Group===group).map(cell).join('')+'</tr>').join('')+
+      '</tbody></table></div><details><summary>How percentages are calculated</summary><p>'+progressHelp+'</p></details>';
+  }
   async function loadData(filters,selected){
     const client=window.det607Supabase;
     const needs=(...keys)=>keys.some(k=>selected.includes(k));
@@ -63,10 +139,11 @@
       return rows;
     }
     const needCases=needs('counseling','noShows');
-    const needSchedule=needCases||needs('noShift','assignments','workload','openPositions','attendance','requests','exceptions','staffing','followUp');
+    const lower=needs('progress')?progressDates(filters)?.prior||filters.from:filters.from;
+    const needSchedule=needCases||needs('progress')||needs('noShift','assignments','workload','openPositions','attendance','requests','exceptions','staffing','followUp');
     const [profiles,allSchedules,cases,notes]=await Promise.all([
       read('profiles','id,full_name,email,phone,active,onboarding_complete,invited_at,cadet_type,admin_level,class_level,flight_name,school_code,other_school_name'),
-      needSchedule?read('schedules','id,month,status',q=>q.eq('status','PUBLISHED').gte('month',filters.from.slice(0,7)+'-01').lte('month',filters.to)):[],
+      needSchedule?read('schedules','id,month,status',q=>q.eq('status','PUBLISHED').gte('month',lower.slice(0,7)+'-01').lte('month',filters.to)):[],
       needCases?read('counseling_cases','id,assignment_id,attendance_id,cadet_id,initiated_by,status,created_at,closed_at,reviewed_by,stage,semester_id,counseling_kind,signed_at,sent_at,no_show_count'):[],
       needs('notes')?queryResult(client.rpc('admin_get_all_member_availability')):[]
     ]);
@@ -74,12 +151,12 @@
     const semesters=needSchedule?await queryResult(client.rpc('get_counseling_semesters')):[];
     const scheduleIds=allSchedules.map(d=>d.id);
     const details=scheduleIds.length?await read('details','id,schedule_id,detail_date,detail_type,report_time,ceremony_time,blocked,blocked_reason,attention_note',
-      q=>q.in('schedule_id',scheduleIds).gte('detail_date',filters.from).lte('detail_date',filters.to)):[];
+      q=>q.in('schedule_id',scheduleIds).gte('detail_date',lower).lte('detail_date',filters.to)):[];
     details.sort((a,b)=>a.detail_date.localeCompare(b.detail_date)||a.ceremony_time.localeCompare(b.ceremony_time));
     const assignments=await linked('assignments','id,detail_id,cadet_id,position,source,assigned_by,assigned_at,removed_at','detail_id',details.map(d=>d.id));
     const ids=assignments.map(a=>a.id);
     const [attendance,requests]=await Promise.all([
-      needs('attendance','followUp','noShows','counseling')?linked('attendance','id,assignment_id,status,clocked_at,self_checked_in_at,confirmed_by,confirmed_at,note','assignment_id',ids):[],
+      needs('progress','attendance','followUp','noShows','counseling')?linked('attendance','id,assignment_id,status,clocked_at,self_checked_in_at,confirmed_by,confirmed_at,note','assignment_id',ids):[],
       needs('requests')?linked('shift_requests','id,request_type,status,requester_id,source_assignment_id,accepted_by,reason,created_at,resolved_at,admin_note','source_assignment_id',ids):[]
     ]);
     const waivers=needCases?await linked('counseling_waivers','attendance_id,semester_id,granted_by,created_at','attendance_id',attendance.map(r=>r.id)):[];
@@ -95,7 +172,7 @@
     const allowed=p=>p && (!filters.classification || p.cadet_type===filters.classification)
       && (filters.account==='ALL'||(filters.account==='ACTIVE'?p.active:!p.active));
     const members=data.profiles.filter(allowed);
-    const details=data.details.filter(d=>!filters.detail || d.detail_type===filters.detail);
+    const details=data.details.filter(d=>d.detail_date>=filters.from && d.detail_date<=filters.to && (!filters.detail || d.detail_type===filters.detail));
     const byDetail=lookup(details);
     const active=data.assignments.filter(a=>!a.removed_at && byDetail.has(a.detail_id) && !byDetail.get(a.detail_id).blocked);
     const mine=active.filter(a=>allowed(people.get(a.cadet_id)));
@@ -121,6 +198,7 @@
       'Account status':!p.active?'Inactive':p.onboarding_complete?'Active':'Pending setup',
       'Invitation sent':stamp(p.invited_at),School:p.school_code==='OTHER'?p.other_school_name:p.school_code,
       'Missing fields':[!p.phone?.trim() && 'Phone',!p.class_level && 'Class level',(!p.school_code || (p.school_code==='OTHER'&&!p.other_school_name?.trim())) && 'School'].filter(Boolean).join(', ')}));
+    if(selected.includes('progress'))add('progress',progressRows(data,filters,members));
     add('roster',roster);
     add('inviteStatus',roster.filter(p=>p['Account status']==='Pending setup'));
     add('noShift',members.filter(p=>p.active && p.onboarding_complete && ['GMC','POC'].includes(p.cadet_type) && !byMember.has(p.id))
@@ -198,6 +276,7 @@
   function exportWorkbook(sheets,filters){
     if(!window.XLSX)throw new Error('Excel export is unavailable because the workbook library did not load. Reload the page and try again.');
     const workbook=XLSX.utils.book_new(),meta=[['DET 607 · Flag Detail Management'],['Report period',labelDate(filters.from),labelDate(filters.to)],['Classification',filters.classification||'All'],['Account filter',filters.account],['Attendance status filter',filters.attendance],['Request status filter',filters.request],['Detail',filters.detail||'All'],['Counseling stage',filters.stage||'All'],['Generated (Eastern)',stamp(new Date())],['Scope','Roster is current. Staffing counts all members. Guidance notes use submission month. Times are Eastern.'],['Privacy','Counseling export contains summary fields only; no facts or resolution text.']];
+    if(sheets.some(s=>s.key==='progress'))meta.push(['Progress',progressHelp]);
     const info=XLSX.utils.aoa_to_sheet(meta);
     info['!cols']=[{wch:30},{wch:39},{wch:35}];
     XLSX.utils.book_append_sheet(workbook,info,'Report Info');
@@ -211,6 +290,7 @@
     const preview=$('#report-preview'),result=$('#report-result'),button=$('#generate-reports');
     if(!preview)return;
     preview.replaceChildren();
+    $('#trend-preview').hidden=true;
     result.textContent='';
     button.disabled=true;
     if(!isSuperAdmin()||!$('#reports').classList.contains('active-view'))return;
@@ -225,6 +305,7 @@
         if(token!==revision||!isSuperAdmin()||!$('#reports').classList.contains('active-view'))return;
         const sheets=buildSheets(data,filters,selected);
         for(const sheet of sheets){
+          if(sheet.key==='progress')showProgress(sheet.rows);
           const row=document.createElement('li');
           row.textContent=sheet.name+' ('+sheet.rows.length+')';
           preview.append(row);

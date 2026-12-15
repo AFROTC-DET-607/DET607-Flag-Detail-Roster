@@ -1,0 +1,34 @@
+.my-files{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.my-shift{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.my-shift p{margin:5px 0}
+#open-details{grid-template-columns:minmax(0,1fr)}
+#open-details :is(.detail-card,.card-main,.card-actions){min-width:0}
+#open-details .tags{flex-wrap:wrap;gap:6px}
+#open-details .tag{white-space:normal;line-height:1.35}
+#open-details .card-actions{flex-wrap:wrap}
+#open-details .admin-assigned{color:#865206;background:#fff0c9}
+#open-details .admin-button{background:#16598b}
+#open-details .card-actions button{min-height:44px}
+.trend-panel{margin:16px 0;padding:18px;border:1px solid var(--line);background:white;border-radius:10px;min-width:0}
+.trend-panel p{font-size:12px;color:#45617c;line-height:1.6;margin:7px 0}
+.trend-panel summary{cursor:pointer;font-weight:700;padding:10px 0}
+.trend-table{overflow:auto}
+.trend-table table{width:100%;font-size:12px;border-collapse:collapse}
+.trend-table :is(td,th){text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.trend-table small{display:block;color:#536c82}
+.trend-table .gain{color:#087253}.trend-table .loss{color:#a53933}
+@media(max-width:960px){
+ #open .section-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ #open .open-detail-actions:has(#assign-cadet[hidden]){display:none}
+ #open-details .detail-card{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:16px;width:100%}
+ #open-details .date-pill,#open-details .card-main>p:nth-of-type(2){display:none}
+ #open-details .card-main h3{font-size:16px}
+ #open-details .card-main p{font-size:13px;line-height:1.5}
+ #open-details .tags{display:flex;margin-top:10px}
+ #open-details .tag{font-size:11px}
+ #open-details .card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #open-details .card-actions button{padding:9px 6px;white-space:normal;min-width:0;font-size:13px}
+ .header-actions{flex-wrap:wrap}
+ .trend-panel{padding:12px}
+}
+@media(max-width:460px){.period-tools{gap:6px}.period-tools .secondary{padding:9px;font-size:12px}#my-month{margin-right:auto}}

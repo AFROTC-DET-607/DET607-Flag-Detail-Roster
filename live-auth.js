@@ -290,7 +290,7 @@ function renderCalendar() {
       const typeClass = detail.type === 'Reveille' ? 'reveille-detail' : 'retreat-detail';
       const managementLabel = isPast && canBlock ? '<span class="super-admin-manage-detail">Manage roster</span>' : '';
       const attentionLabel = detail.attentionNote ? `<span class="detail-attention-marker" title="${escapeRosterText(detail.attentionNote)}"><b>!</b> Attention</span>` : '';
-      return `<button type="button" class="mini-detail ${typeClass} ${detail.status === 'ready' ? 'ready-card' : ''} ${isPast && canBlock ? 'super-admin-past-detail' : ''}" onclick="detailModal('${detail.id}')" aria-label="${isPast && canBlock ? 'Manage past ' : 'View '}${escapeRosterText(detail.type)} flag detail"><strong>${escapeRosterText(detail.type)} · ${escapeRosterText(detail.time)}</strong><span>${remainingGmc} GMC open · ${pocStatus}</span>${attentionLabel}${managementLabel}</button>`;
+      return `<button type="button" class="mini-detail ${typeClass} ${detail.status === 'ready' ? 'ready-card' : ''} ${isPast && canBlock ? 'super-admin-past-detail' : ''}" onclick="detailModal('${detail.id}')" aria-label="${isPast && canBlock ? 'Manage past ' : 'View '}${escapeRosterText(detail.type)} flag detail"><strong>${escapeRosterText(detail.type)} · ${escapeRosterText(detail.time)}</strong><span>${remainingGmc} GMC open · ${pocStatus}</span>${detail.origin?`<span class="tag">${escapeRosterText(detail.origin)}</span>`:""}${attentionLabel}${managementLabel}</button>`;
     }).join('');
     const unavailable = isBlocked || isPast;
     const unavailableLabel = isPast ? 'Past date' : 'Unavailable';
@@ -327,14 +327,7 @@ function renderCalendar() {
 }
 
 function detailIsSelectedByProfile(detail, profile = window.det607CurrentProfile) {
-  if (!profile) return false;
-  const profileName = String(profile.full_name || '').trim().toLocaleLowerCase();
-  const matchingName = name => String(name || '').trim().toLocaleLowerCase() === profileName;
-  return detail.cadetIds.includes(profile.id)
-    || detail.pocId === profile.id
-    // The roster ID is authoritative. The name fallback keeps a recently
-    // re-invited cadet's existing shift visible while their session refreshes.
-    || (!!profileName && (detail.cadets.some(matchingName) || matchingName(detail.poc)));
+  return Boolean(profile?.id && (detail.cadetIds.includes(profile.id) || detail.pocId===profile.id));
 }
 
 // Open Details is intentionally a concise sign-up board, not a duplicate roster.
@@ -358,6 +351,7 @@ function renderOpen() {
   board.innerHTML = vacancies.map(detail => {
     const profile = window.det607CurrentProfile;
     const alreadySelected = detailIsSelectedByProfile(detail, profile);
+    const manual = detail.origin?.startsWith("Admin");
     const openGmc = detail.cadets.filter(name => !name).length;
     const openPoc = detail.poc ? 0 : 1;
     const typeClass = detail.type === 'Reveille' ? 'reveille-open' : 'retreat-open';
@@ -365,7 +359,7 @@ function renderOpen() {
     const dayNumber = date.getDate();
     const weekday = date.toLocaleDateString('en-US', { weekday: 'short' });
     const monthName = date.toLocaleDateString('en-US', { month: 'short' });
-    return `<article class="detail-card ${typeClass} ${alreadySelected ? 'selected-open-detail' : ''}"><div class="date-pill">${dayNumber}<small>${escapeRosterText(weekday)} · ${escapeRosterText(monthName)} · ${escapeRosterText(detail.type)}</small></div><div class="card-main"><h3>${escapeRosterText(weekdayDetailDate(detail.date))} · ${escapeRosterText(detail.type)}</h3><p>Report ${escapeRosterText(detail.report)} · Ceremony ${escapeRosterText(detail.time)}</p><p>${openGmc ? `${openGmc} GMC ${openGmc === 1 ? 'slot' : 'slots'} open` : 'GMC slots filled'}${openPoc ? ' · 1 POC lead slot open' : ' · POC lead filled'}</p><div class="tags">${detail.attentionNote ? `<button type="button" class="tag detail-attention-card-tag" title="${escapeRosterText(detail.attentionNote)}" aria-label="View special instruction for ${escapeRosterText(detail.type)} on ${escapeRosterText(weekdayDetailDate(detail.date))}" onclick="detailModal('${detail.id}')"><b>!</b> View attention</button>` : ''}${alreadySelected ? '<span class="tag selected-shift-tag">Already on your schedule</span>' : ''}${openGmc ? `<span class="tag warn">${openGmc} GMC open</span>` : ''}${openPoc ? '<span class="tag danger">1 POC open</span>' : ''}</div></div><div class="card-actions"><button class="secondary" onclick="detailModal('${detail.id}')">View roster</button><button class="primary ${alreadySelected ? 'selected-shift-button' : ''}" onclick="signup('${detail.id}')">${alreadySelected ? 'Selected shift' : 'Select shift'}</button></div></article>`;
+    return `<article class="detail-card ${typeClass} ${alreadySelected ? 'selected-open-detail' : ''}"><div class="date-pill">${dayNumber}<small>${escapeRosterText(weekday)} · ${escapeRosterText(monthName)} · ${escapeRosterText(detail.type)}</small></div><div class="card-main"><h3>${escapeRosterText(weekdayDetailDate(detail.date))} · ${escapeRosterText(detail.type)}</h3><p>Report ${escapeRosterText(detail.report)} · Ceremony ${escapeRosterText(detail.time)}</p><p>${openGmc ? `${openGmc} GMC ${openGmc === 1 ? 'slot' : 'slots'} open` : 'GMC slots filled'}${openPoc ? ' · 1 POC lead slot open' : ' · POC lead filled'}</p><div class="tags">${detail.attentionNote ? `<button type="button" class="tag detail-attention-card-tag" title="${escapeRosterText(detail.attentionNote)}" aria-label="View special instruction for ${escapeRosterText(detail.type)} on ${escapeRosterText(weekdayDetailDate(detail.date))}" onclick="detailModal('${detail.id}')"><b>!</b> View attention</button>` : ''}${alreadySelected ? `<span class="tag selected-shift-tag ${manual?"admin-assigned":""}">${escapeRosterText(detail.origin||"On your schedule")}</span>` : ''}${openGmc ? `<span class="tag warn">${openGmc} GMC open</span>` : ''}${openPoc ? '<span class="tag danger">1 POC open</span>' : ''}</div></div><div class="card-actions"><button class="secondary" onclick="detailModal('${detail.id}')">View roster</button><button class="primary ${alreadySelected ? (manual?'admin-button':'selected-shift-button') : ''}" onclick="signup('${detail.id}')">${alreadySelected ? (detail.origin==='Self-selected'?'Selected shift':'View shift') : 'Select shift'}</button></div></article>`;
   }).join('');
 }
 
@@ -769,9 +763,7 @@ function openDetailTimeEditor(detail) {
   };
 }
 
-async function loadLiveRoster(profile, email) {
-  const { data: details, error: detailError } = await supabaseClient.rpc('get_live_schedule_roster');
-  if (detailError) throw detailError;
+function rosterDetails(details) {
   const rosterRows = Array.isArray(details) && details.length === 1 && Array.isArray(details[0]?.get_live_schedule_roster)
     ? details[0].get_live_schedule_roster
     : (Array.isArray(details?.get_live_schedule_roster) ? details.get_live_schedule_roster : (details || []));
@@ -790,6 +782,18 @@ async function loadLiveRoster(profile, email) {
     blockedReason: detail.blocked_reason,
     attentionNote: detail.attention_note || ''
   }});
+  return mapped;
+}
+
+async function loadLiveRoster(profile, email) {
+  const { data: details, error: detailError } = await supabaseClient.rpc('get_live_schedule_roster');
+  if (detailError) throw detailError;
+  const mapped = rosterDetails(details);
+  const mine = mapped.filter(d=>detailIsSelectedByProfile(d,profile));
+  try {
+    const sources=await ownSources(profile.id,mine.map(d=>d.id));
+    for(const d of mine)d.origin=sources.get(d.id)||'On your schedule';
+  } catch { for(const d of mine)d.origin='On your schedule'; }
   data = { details: mapped, blocked: Object.fromEntries(mapped.filter(d => d.blocked).map(d => [d.date, d.blockedReason || 'Unavailable'])), requests: [], attendance: [], cases: [] };
   const displayName = profile.full_name || 'Cadet';
   const initials = displayName.split(/\s+/).filter(Boolean).map(name => name[0]).join('').slice(0, 2).toUpperCase();
@@ -1070,7 +1074,7 @@ window.signup = async detailId => {
   catch (countError) { return toast(`Could not load your monthly shift count: ${countError.message}`); }
   if (alreadySelected) {
     const selectedRole = detail.pocId === profile.id ? 'POC lead' : 'GMC cadet';
-    modal(`<p class="eyebrow">SELECTED FLAG DETAIL</p><h2>${detail.type} · ${weekdayDetailDate(detail.date)}</h2><p><strong>This flag detail is already on your schedule.</strong> You are assigned as the ${selectedRole}.</p><p>Report at ${detail.report}; ceremony at ${detail.time}.</p><p><strong>Your shifts this month: (${currentMonthCount})</strong></p><p class="muted"><strong>Accountability:</strong> This is your assigned duty. Report to the Detachment Lounge on time. If a conflict arises, submit a coverage or swap request no later than 24 hours before report time. Failure to report without approved coverage may result in counseling.</p><div class="modal-actions"><button type="button" class="primary" data-dismiss-portal-modal>Close</button></div>`);
+    modal(`<p class="eyebrow">SELECTED FLAG DETAIL</p><h2>${detail.type} · ${weekdayDetailDate(detail.date)}</h2><p><strong>This flag detail is already on your schedule.</strong> ${escapeRosterText(detail.origin)} · ${selectedRole}.</p><p>Report at ${detail.report}; ceremony at ${detail.time}.</p><p><strong>Your shifts this month: (${currentMonthCount})</strong></p><p class="muted"><strong>Accountability:</strong> This is your assigned duty. Report to the Detachment Lounge on time. If a conflict arises, submit a coverage or swap request no later than 24 hours before report time. Failure to report without approved coverage may result in counseling.</p><div class="modal-actions"><button type="button" class="primary" data-dismiss-portal-modal>Close</button></div>`);
     return;
   }
   if (isPoc && detail.poc) return toast('The POC lead position for this detail has already been claimed.');
