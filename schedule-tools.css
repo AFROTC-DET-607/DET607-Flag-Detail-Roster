@@ -32,3 +32,7 @@
  .trend-panel{padding:12px}
 }
 @media(max-width:460px){.period-tools{gap:6px}.period-tools .secondary{padding:9px;font-size:12px}#my-month{margin-right:auto}}
+
+#trend-preview{padding:0 14px;margin:12px 0;color:var(--navy)}
+#trend-preview>summary{padding:13px 0;min-height:44px;color:var(--blue);font-size:14px}
+#trend-content{padding-bottom:10px}

@@ -81,10 +81,11 @@
   }
   const progressHelp='Uses the full month in the schedule picker and current roster groups. Classification, account and detail filters apply. Participation is the share of members assigned at least once. Self-signup is the share of assignments selected personally. Reviewed is the share of past shifts confirmed, including excused shifts. Attendance includes late arrivals. Attendance and no-show rates exclude excused and unconfirmed shifts. A dash means no eligible records.';
   function showProgress(rows,month){
-    const panel=$('#trend-preview');
-    panel.hidden=false;
+    const panel=$('#trend-content');
+    $('#trend-preview').hidden=false;
     const label=new Date(month+'-01T12:00').toLocaleDateString('en-US',{month:'long',year:'numeric'});
-    panel.innerHTML='<h3>Monthly metrics · '+esc(label)+'</h3>';
+    $('#trend-preview > summary').textContent='Monthly metrics · '+label;
+    panel.replaceChildren();
     if(!rows.length){panel.insertAdjacentHTML('beforeend','<p>No published details or eligible members for this month and selection.</p>');return;}
     const percent=new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:1});
     panel.insertAdjacentHTML('beforeend','<div class="trend-table" tabindex="0"><table><thead><tr><th>Group</th>'+metrics.map(m=>'<th>'+m+'</th>').join('')+'</tr></thead><tbody>'+
