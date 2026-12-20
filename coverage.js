@@ -14,10 +14,16 @@
     const { data: { session } } = await window.det607Supabase.auth.getSession();
     if (session && typeof applySession === 'function') await applySession(session);
   };
-  const notifyRequest = async (requestId, action) => {
-    const { error } = await window.det607Supabase.functions.invoke('request-notification', { body: { requestId, action } });
-    if (error) console.error('Request email notification failed:', error.message);
-  };
+  let revision = 0;
+  async function finishRequest(requestId, action, message) {
+    dismissPortalModal();
+    const delivery = window.det607Supabase.functions.invoke('request-notification', { body: { requestId, action } })
+      .catch(error => ({error}));
+    await loadCoverageRequests();
+    if (action === 'RESOLVED') await refreshSession();
+    const result = await delivery;
+    toast(message + (result.error ? ' Email notification could not be verified.' : ''));
+  }
 
   function requestCard(request, action) {
     const accepted = request.accepted_by_name ? `<p class="muted"><strong>Coverage:</strong> ${text(request.accepted_by_name)}${request.status === 'APPROVED' ? ' (assigned by an administrator)' : ''}</p>` : '';
@@ -49,25 +55,37 @@
     const swapOffers = isAdmin()
       ? swaps.filter(item => item.requester_id !== currentId && item.status === 'OPEN')
       : swaps.filter(item => item.requester_id !== currentId && item.can_accept);
-    const swapCard = (item, action) => `<article class="request-card coverage-request-card"><div class="date-pill">SWAP<small>${text(item.status.replace('_', ' '))}</small></div><div class="card-main"><h3>${text(item.requester_name)} · ${text(dateLabel(item.detail_date))}</h3><p>Offering ${text(kind(item.detail_type))} · ${text(dateLabel(item.detail_date))}. Select one of your own ${text(item.requester_type)} shifts to exchange.</p><p>“${text(item.reason)}”</p></div>${action ? `<div class="card-actions">${action}</div>` : ''}</article>`;
+    const swapCard = (item, action) => `<article class="request-card coverage-request-card"><div class="date-pill">SWAP<small>${text(item.status.replace('_', ' '))}</small></div><div class="card-main"><h3>${text(item.requester_name)} · ${text(dateLabel(item.detail_date))}</h3><p>Offering ${text(kind(item.detail_type))} · ${text(dateLabel(item.detail_date))}. Report ${text(time(item.report_time))} &middot; Ceremony ${text(time(item.ceremony_time))}</p><p>“${text(item.reason)}”</p></div>${action ? `<div class="card-actions">${action}</div>` : ''}</article>`;
     const mySwapHtml = mySwaps.map(item => swapCard(item, item.status === 'OPEN' ? `<button class="secondary" data-swap-cancel="${item.id}">Cancel swap</button>` : '')).join('');
-    const swapOfferHtml = swapOffers.map(item => swapCard(item, item.can_accept ? `<button class="primary" data-swap-accept="${item.id}">Offer a swap</button>` : '<span class="tag">Review only</span>')).join('');
+    const swapOfferHtml = swapOffers.map(item => swapCard(item, item.can_accept ? `<button class="primary" data-swap-accept="${item.id}">Accept swap</button>` : '<span class="tag">Review only</span>')).join('');
     const coverageHeading = isAdmin() ? 'All open coverage requests' : `Available ${state.profile?.cadet_type || 'cadet'} coverage`;
     const swapHeading = isAdmin() ? 'All open swap requests' : `Available ${state.profile?.cadet_type || 'cadet'} swaps`;
     host.innerHTML = section('My coverage requests', mineHtml, 'You have no coverage requests.') + section(coverageHeading, availableHtml, 'No open coverage requests.') + section('My swap requests', mySwapHtml, 'You have no open swap requests.') + section(swapHeading, swapOfferHtml, 'No open swap requests.') + (isSuperAdmin() ? section('Super Admin placement queue', adminHtml, 'No coverage requests need placement.') : '');
     host.querySelectorAll('[data-coverage-cancel]').forEach(button => button.onclick = () => confirmCancelRequest(button.dataset.coverageCancel));
     host.querySelectorAll('[data-coverage-accept]').forEach(button => button.onclick = () => confirmAccept(button.dataset.coverageAccept));
     host.querySelectorAll('[data-coverage-admin]').forEach(button => button.onclick = () => openAdminAssignment(button.dataset.coverageAdmin));
-    host.querySelectorAll('[data-swap-cancel]').forEach(button => button.onclick = () => cancelSwap(button.dataset.swapCancel));
+    host.querySelectorAll('[data-swap-cancel]').forEach(button => button.onclick = () => confirmCancelRequest(button.dataset.swapCancel, true));
     host.querySelectorAll('[data-swap-accept]').forEach(button => button.onclick = () => openSwapOffer(button.dataset.swapAccept));
   }
 
   async function loadCoverageRequests(profile = window.det607CurrentProfile) {
     if (!profile || !window.det607Supabase) return;
+    const ticket = ++revision;
+    if (state.profile?.id !== profile.id) {
+      state.requests = [];
+      state.swaps = [];
+      byId('#request-list').textContent = 'Loading requests...';
+    }
     state.profile = profile;
+    byId('#requests .request-buttons').hidden = profile.cadet_type === 'CADRE';
     const [coverageResult, swapResult] = await Promise.all([window.det607Supabase.rpc('get_coverage_requests'), window.det607Supabase.rpc('get_swap_requests')]);
-    if (state.profile !== profile) return;
-    if (coverageResult.error || swapResult.error) { window.det607OverviewRequests = null; renderDashboard(); console.error('Requests could not load:', coverageResult.error?.message || swapResult.error?.message); return; }
+    if (ticket !== revision || window.det607CurrentProfile?.id !== profile.id) return;
+    if (coverageResult.error || swapResult.error) { state.requests = state.swaps = [];
+      window.det607CoverageRequests = [];
+      byId('#request-count').textContent = '-';
+      byId('#request-list').innerHTML = '<p>Requests could not load.</p><button class="secondary" id="retry-requests">Retry</button>';
+      byId('#retry-requests').onclick = () => loadCoverageRequests();
+      window.det607OverviewRequests = null; renderDashboard(); console.error('Requests could not load:', coverageResult.error?.message || swapResult.error?.message); return; }
     const today = window.det607PortalToday(), clock = overviewClock();
     const relevant = r => r.status !== 'OPEN' || currentRequest(r,today,clock);
     state.requests = (coverageResult.data || []).filter(relevant);
@@ -85,7 +103,7 @@
     const { data: assignments, error } = await window.det607Supabase.rpc('get_my_coverage_eligible_assignments');
     if (error) return toast(error.message);
     const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
-    if (!eligible.length) return toast('No eligible assignments for coverage this month.');
+    if (!eligible.length) return toast('No eligible shifts in these dates. Check the selected month and your open requests.');
     const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
     modal(`<p class="eyebrow">COVERAGE REQUEST</p><h2>Request coverage</h2><p class="muted">Only active ${text(state.profile.cadet_type)} cadets without another assignment on that day can accept. Your position remains yours until coverage is accepted or placed by an administrator.</p><div class="form-row"><label>Your assigned flag detail</label><select id="coverage-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="coverage-reason" rows="4" maxlength="500" placeholder="Briefly explain why coverage is needed." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-coverage-request">Post request</button></div>`);
     byId('#save-coverage-request').onclick = async () => {
@@ -95,7 +113,7 @@
       button.disabled = true; button.textContent = 'Posting…';
       const { data: requestId, error: createError } = await window.det607Supabase.rpc('create_coverage_request', { target_assignment_id: byId('#coverage-assignment').value, request_reason: reason });
       if (createError) { button.disabled = false; button.textContent = 'Post request'; return toast(createError.message); }
-      await notifyRequest(requestId, 'CREATED'); close(); await loadCoverageRequests(); toast('Coverage request posted and eligible cadets were emailed.');
+      await finishRequest(requestId, 'CREATED', 'Coverage request posted.');
     };
   }
 
@@ -103,36 +121,36 @@
     const { data: assignments, error } = await window.det607Supabase.rpc('get_my_swap_eligible_assignments');
     if (error) return toast(error.message);
     const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
-    if (!eligible.length) return toast('No eligible assignments for swaps this month.');
+    if (!eligible.length) return toast('No eligible shifts in these dates. Check the selected month and your open requests.');
     const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
-    modal(`<p class="eyebrow">SHIFT SWAP</p><h2>Offer a shift swap</h2><p class="muted">Only active ${text(state.profile.cadet_type)} cadets can see this request. A volunteer must offer one of their own eligible shifts; both assignments exchange at the same time.</p><div class="form-row"><label>Your shift to offer</label><select id="swap-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="swap-reason" rows="4" maxlength="500" placeholder="Briefly explain why you want to swap." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-swap-request">Post swap</button></div>`);
-    byId('#save-swap-request').onclick = async () => { const reason = byId('#swap-reason').value.trim(); if (!reason) return toast('Enter a brief swap reason.'); const button = byId('#save-swap-request'); button.disabled=true; button.textContent='Posting…'; const { data: requestId, error: createError } = await window.det607Supabase.rpc('create_swap_request',{target_assignment_id:byId('#swap-assignment').value,request_reason:reason}); if (createError) { button.disabled=false;button.textContent='Post swap';return toast(createError.message); } await notifyRequest(requestId,'CREATED'); close(); await loadCoverageRequests(); toast('Swap request posted and eligible cadets were emailed.'); };
+    modal(`<p class="eyebrow">SHIFT SWAP</p><h2>Offer a shift swap</h2><p class="muted">A matching ${text(state.profile.cadet_type)} cadet can exchange a shift with you immediately. Both of you must be free on the day you receive.</p><div class="form-row"><label>Your shift to offer</label><select id="swap-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="swap-reason" rows="4" maxlength="500" placeholder="Briefly explain why you want to swap." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-swap-request">Post swap</button></div>`);
+    byId('#save-swap-request').onclick = async () => { const reason = byId('#swap-reason').value.trim(); if (!reason) return toast('Enter a brief swap reason.'); const button = byId('#save-swap-request'); button.disabled=true; button.textContent='Posting…'; const { data: requestId, error: createError } = await window.det607Supabase.rpc('create_swap_request',{target_assignment_id:byId('#swap-assignment').value,request_reason:reason}); if (createError) { button.disabled=false;button.textContent='Post swap';return toast(createError.message); } await finishRequest(requestId, 'CREATED', 'Swap request posted.'); };
   }
 
-  async function openSwapOffer(id) { const { data: assignments, error } = await window.det607Supabase.rpc('get_my_swap_offer_assignments',{target_request_id:id}); if(error)return toast(error.message); if(!assignments?.length)return toast('You have no eligible shift available to exchange.'); const options=assignments.map(item=>`<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))}</option>`).join(''); modal(`<p class="eyebrow">CONFIRM SHIFT SWAP</p><h2>Offer your shift</h2><p>Select the assignment you will exchange. Both rosters update only after confirmation.</p><div class="form-row"><label>Your shift</label><select id="swap-offer-assignment">${options}</select></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-swap">Confirm swap</button></div>`);byId('#confirm-swap').onclick=async()=>{const button=byId('#confirm-swap');button.disabled=true;button.textContent='Swapping…';const {error:swapError}=await window.det607Supabase.rpc('accept_swap_request',{target_request_id:id,offered_assignment_id:byId('#swap-offer-assignment').value});if(swapError){button.disabled=false;button.textContent='Confirm swap';return toast(swapError.message);}await notifyRequest(id,'RESOLVED');close();await refreshSession();toast('Swap confirmed. Both rosters are updated and both cadets were emailed.');}; }
-  async function cancelSwap(id) { const { error } = await window.det607Supabase.rpc('cancel_swap_request',{target_request_id:id}); if(error)return toast(error.message);await loadCoverageRequests();toast('Swap request cancelled.'); }
+  async function openSwapOffer(id) { const request = state.swaps.find(r => r.id === id); if (!request) return; const { data: assignments, error } = await window.det607Supabase.rpc('get_my_swap_offer_assignments',{target_request_id:id}); if(error)return toast(error.message); if(!assignments?.length)return toast('You have no eligible shift available to exchange.'); const options=assignments.map(item=>`<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))}</option>`).join(''); modal(`<p class="eyebrow">CONFIRM SHIFT SWAP</p><h2>Confirm swap</h2><p>You take ${text(dateLabel(request.detail_date))} &middot; ${kind(request.detail_type)}. The requester takes the shift below immediately. Any other open requests for either shift will close.</p><div class="form-row"><label>Your shift</label><select id="swap-offer-assignment">${options}</select></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="confirm-swap">Confirm swap</button></div>`);byId('#confirm-swap').onclick=async()=>{const button=byId('#confirm-swap');button.disabled=true;button.textContent='Swapping…';const {error:swapError}=await window.det607Supabase.rpc('accept_swap_request',{target_request_id:id,offered_assignment_id:byId('#swap-offer-assignment').value});if(swapError){button.disabled=false;button.textContent='Confirm swap';return toast(swapError.message);}await finishRequest(id, 'RESOLVED', 'Swap confirmed. Roster updated.');}; }
+  async function cancelSwap(id) { const { error } = await window.det607Supabase.rpc('cancel_swap_request',{target_request_id:id}); if(error)return toast(error.message);dismissPortalModal();await loadCoverageRequests();toast('Swap request cancelled.'); }
 
-  function confirmCancelRequest(id) {
-    const request = state.requests.find(item => item.id === id);
+  function confirmCancelRequest(id, swap = false) {
+    const request = (swap ? state.swaps : state.requests).find(item => item.id === id);
     if (!request) return;
-    modal(`<p class="eyebrow">CANCEL COVERAGE REQUEST</p><h2>Cancel this request?</h2><p>You are canceling your request for <strong>${text(kind(request.detail_type))} on ${text(dateLabel(request.detail_date))}</strong>.</p><p class="muted">Eligible cadets will no longer be able to accept it. This cannot be undone.</p><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Keep request</button><button class="primary" id="confirm-coverage-cancel">Yes, cancel request</button></div>`);
+    modal(`<p class="eyebrow">CANCEL REQUEST</p><h2>Cancel this request?</h2><p>You are canceling your request for <strong>${text(kind(request.detail_type))} on ${text(dateLabel(request.detail_date))}</strong>.</p><p class="muted">Eligible cadets will no longer be able to accept it. This cannot be undone.</p><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Keep request</button><button class="primary" id="confirm-coverage-cancel">Yes, cancel request</button></div>`);
     byId('#confirm-coverage-cancel').onclick = async () => {
       const button = byId('#confirm-coverage-cancel');
       button.disabled = true;
       button.textContent = 'Canceling…';
-      await cancelRequest(id);
+      await cancelRequest(id, swap);
     };
   }
 
-  async function cancelRequest(id) {
-    const { error } = await window.det607Supabase.rpc('cancel_coverage_request', { target_request_id: id });
+  async function cancelRequest(id, swap) {
+    const { error } = await window.det607Supabase.rpc(swap ? 'cancel_swap_request' : 'cancel_coverage_request', { target_request_id: id });
     if (error) {
       const button = byId('#confirm-coverage-cancel');
       if (button) { button.disabled = false; button.textContent = 'Yes, cancel request'; }
       return toast(error.message);
     }
-    close();
-    await loadCoverageRequests(); toast('Coverage request cancelled.');
+    dismissPortalModal();
+    await loadCoverageRequests(); toast('Request cancelled.');
   }
 
   function confirmAccept(id) {
@@ -143,7 +161,7 @@
       const button = byId('#confirm-coverage-accept'); button.disabled = true; button.textContent = 'Accepting…';
       const { error } = await window.det607Supabase.rpc('accept_coverage_request', { target_request_id: id });
       if (error) { button.disabled = false; button.textContent = 'Accept coverage'; return toast(error.message); }
-      await notifyRequest(id, 'RESOLVED'); close(); await refreshSession(); toast('Coverage accepted. The roster is updated and both cadets were emailed.');
+      await finishRequest(id, 'RESOLVED', 'Coverage accepted. Roster updated.');
     };
   }
 
@@ -159,7 +177,7 @@
       const button = byId('#save-coverage-admin'); button.disabled = true; button.textContent = 'Assigning…';
       const { error: assignError } = await window.det607Supabase.rpc('admin_assign_coverage_request', { target_request_id: id, target_cadet_id: byId('#coverage-admin-cadet').value, new_admin_note: byId('#coverage-admin-note').value.trim() || null });
       if (assignError) { button.disabled = false; button.textContent = 'Assign coverage'; return toast(assignError.message); }
-      await notifyRequest(id, 'RESOLVED'); close(); await refreshSession(); toast('Coverage assigned, the roster is updated, and both cadets were emailed.');
+      await finishRequest(id, 'RESOLVED', 'Coverage assigned. Roster updated.');
     };
   }
 
@@ -167,7 +185,7 @@
   window.loadCoverageRequests = loadCoverageRequests;
   window.openCoverageRequest = openNewRequest;
   document.addEventListener('det607:profile', event => loadCoverageRequests(event.detail.profile));
-  byId('#new-coverage-request')?.addEventListener('click', () => modal(`<p class="eyebrow">REQUEST TYPE</p><h2>Coverage or swap?</h2><p class="muted">Coverage gives your shift to another eligible cadet. A swap exchanges your shift with another eligible cadet’s shift.</p><div class="modal-actions"><button class="secondary" id="choose-coverage">Request coverage</button><button class="primary" id="choose-swap">Offer a swap</button></div>`), { once:false });
-  byId('#new-coverage-request')?.addEventListener('click', () => { byId('#choose-coverage').onclick=openNewRequest; byId('#choose-swap').onclick=openSwapRequest; });
+  byId('#new-coverage-request')?.addEventListener('click', openNewRequest);
+  byId('#new-swap-request')?.addEventListener('click', openSwapRequest);
   if (window.det607CurrentProfile) loadCoverageRequests(window.det607CurrentProfile);
 })();

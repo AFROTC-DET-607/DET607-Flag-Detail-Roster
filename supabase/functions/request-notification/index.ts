@@ -42,10 +42,9 @@ Deno.serve(async request => {
 
     if (action === "CREATED") {
       if (requestRow.requester_id !== user.id || requestRow.status !== "OPEN") return reply({ error: "Only the requester may announce an open request" }, 403);
-      const { data: candidates } = await admin.from("profiles").select("id").eq("active", true).eq("cadet_type", requester.cadet_type).neq("id", user.id);
-      const { data: sameDay } = await admin.from("assignments").select("cadet_id,details!inner(detail_date)").is("removed_at", null).eq("details.detail_date", detail.detail_date);
-      const blocked = new Set((sameDay || []).map((row: { cadet_id: string }) => row.cadet_id));
-      recipientIds = (candidates || []).map(row => row.id).filter(id => !blocked.has(id));
+      const { data: candidates, error: recipientError } = await admin.rpc("request_mail_candidates", { target_request_id: requestId });
+      if (recipientError) return reply({ error: "Cannot determine eligible recipients" }, 500);
+      recipientIds = (candidates || []).map((row: { id: string }) => row.id);
       subject = `DET 607 ${requestKind} available — ${fullDate(detail.detail_date)}`;
       html = `<h2>${requestKind === "shift swap" ? "Shift swap" : "Coverage"} available</h2><p><strong>${escapeHtml(requester.full_name)}</strong> has posted a ${requestKind} for <strong>${detail.detail_type === "REVEILLE" ? "Reveille" : "Retreat"}</strong> on <strong>${fullDate(detail.detail_date)}</strong>.</p><p>Report: <strong>${militaryTime(detail.report_time)}</strong>. Ceremony: <strong>${militaryTime(detail.ceremony_time)}</strong>.</p><p><strong>Reason:</strong> ${escapeHtml(requestRow.reason)}</p><p>Sign in to DET 607 Flag Detail Management to review and respond.</p>`;
     } else {

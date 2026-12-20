@@ -1,0 +1,53 @@
+begin;
+do $$
+declare
+ cls text; members uuid[]; reviewer uuid; outsider uuid; sched uuid; d1 uuid; d2 uuid; d3 uuid; d4 uuid;
+ a uuid; b uuid; c uuid; r uuid; s uuid; pos text; extra uuid;
+begin
+ select id into strict reviewer from public.profiles where active and admin_level='SUPER_ADMIN' and cadet_type='POC' limit 1;
+ insert into public.schedules(month,status,created_by) values('2098-01-01','PUBLISHED',reviewer) returning id into sched;
+ insert into public.details(schedule_id,detail_date,detail_type,report_time,ceremony_time) values(sched,'2098-01-06','REVEILLE','08:25','08:30') returning id into d1;
+ insert into public.details(schedule_id,detail_date,detail_type,report_time,ceremony_time) values(sched,'2098-01-07','REVEILLE','08:25','08:30') returning id into d2;
+ insert into public.details(schedule_id,detail_date,detail_type,report_time,ceremony_time) values(sched,'2098-01-06','RETREAT','15:25','15:30') returning id into d3;
+ insert into public.details(schedule_id,detail_date,detail_type,report_time,ceremony_time) values(sched,'2098-01-07','RETREAT','15:25','15:30') returning id into d4;
+ foreach cls in array array['GMC','POC'] loop
+ pos:=case when cls='GMC' then 'CADET' else 'POC_LEAD' end;
+ select array_agg(id) into members from public.profiles where active and onboarding_complete and admin_level='NONE' and cadet_type::text=cls;
+ select id into strict outsider from public.profiles where active and onboarding_complete and admin_level='NONE' and cadet_type::text<>cls limit 1;
+ insert into public.assignments(detail_id,cadet_id,position,source,assigned_by) values(d1,members[1],pos,'ADMIN',reviewer) returning id into a;
+ insert into public.assignments(detail_id,cadet_id,position,source,assigned_by) values(d2,members[2],pos,'SELF',members[2]) returning id into b;
+ perform set_config('request.jwt.claim.sub',members[1]::text,true);
+ r:=public.create_coverage_request(a,'test');
+ s:=public.create_swap_request(a,'test');
+ if exists(select from public.get_swap_requests() where id=s and can_accept) then raise exception 'self'; end if;
+ perform set_config('request.jwt.claim.sub',outsider::text,true);
+ if exists(select from public.get_coverage_requests() where id=r) or exists(select from public.get_swap_requests() where id=s) then raise exception 'cross class'; end if;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ if not exists(select from public.get_coverage_requests() where id=r) or not exists(select from public.get_swap_requests() where id=s) then raise exception 'review'; end if;
+ perform set_config('request.jwt.claim.sub',members[2]::text,true);
+ insert into public.assignments(detail_id,cadet_id,position,source,assigned_by) values(d3,members[2],pos,'ADMIN',reviewer) returning id into extra;
+ if exists(select from public.get_coverage_requests() where id=r) or exists(select from public.get_swap_requests() where id=s) then raise exception 'conflict'; end if;
+ begin perform public.accept_coverage_request(r); raise exception 'double coverage'; exception when others then if sqlerrm not like 'Request unavailable%' then raise;end if;end;
+ update public.assignments set removed_at=now() where id=extra;
+ insert into public.assignments(detail_id,cadet_id,position,source,assigned_by) values(d4,members[1],pos,'ADMIN',reviewer) returning id into extra;
+ if exists(select from public.get_my_swap_offer_assignments(s) where assignment_id=b) then raise exception 'return conflict';end if;
+ begin perform public.accept_swap_request(s,b); raise exception 'double swap'; exception when others then if sqlerrm not like 'Request unavailable%' then raise;end if;end;
+ update public.assignments set removed_at=now() where id=extra;
+ if not exists(select from public.get_swap_requests() where id=s and can_accept) or not exists(select from public.request_mail_candidates(s) where id=members[2]) then raise exception 'swap missing';end if;
+ perform public.accept_swap_request(s,b);
+ if (select count(*) from public.assignments where (id=a and cadet_id=members[2]) or (id=b and cadet_id=members[1]))<>2 or not exists(select from public.shift_requests where id=r and status='CANCELLED') then raise exception 'swap failed';end if;
+ r:=public.create_coverage_request(a,'test');
+ perform set_config('request.jwt.claim.sub',members[3]::text,true);
+ if not exists(select from public.get_coverage_requests() where id=r and can_accept) then raise exception 'coverage missing';end if;
+ begin perform public.admin_assign_coverage_request(r,members[3]); raise exception 'placement allowed'; exception when others then if sqlerrm not like 'Super Admin%' then raise;end if;end;
+ c:=public.accept_coverage_request(r);
+ if not exists(select from public.assignments where id=c and cadet_id=members[3] and detail_id=d1) then raise exception 'transfer';end if;
+ begin perform public.accept_coverage_request(r);raise exception 'duplicate';exception when others then if sqlerrm not like 'Request no longer%' then raise;end if;end;
+ r:=public.create_coverage_request(c,'test');
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ if not exists(select from public.get_coverage_assignment_candidates(r) where id=members[1]) then raise exception 'placement'; end if;
+ perform public.admin_assign_coverage_request(r,members[1]);
+ end loop;
+end $$;
+select 'passed' as gmc_poc_coverage_swap;
+rollback;

@@ -418,3 +418,7 @@
   #operations-period #overview-range input {box-sizing:border-box;min-width:0;padding:5px;width:100%}
   #schedule .toolbar>div:not([hidden]) button {flex:1 1 125px}
 }
+
+#requests .section-heading {flex-wrap:wrap;gap:12px}
+.request-buttons {display:flex;flex-wrap:wrap;gap:10px}
+.request-buttons button {flex:auto;min-height:44px}
