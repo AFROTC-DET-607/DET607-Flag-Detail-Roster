@@ -422,3 +422,9 @@
 #requests .section-heading {flex-wrap:wrap;gap:12px}
 .request-buttons {display:flex;flex-wrap:wrap;gap:10px}
 .request-buttons button {flex:auto;min-height:44px}
+
+.request-guide {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:12px 0 20px}
+.request-guide>div {background:white;border:1px solid #d5e1eb;border-radius:8px;padding:14px;line-height:1.5}
+.request-guide small {display:block;color:#48627a;margin-top:4px}
+[data-pending-shift]:empty {display:none!important}
+[data-pending-shift]:not(:empty) {display:block;width:fit-content;max-width:100%;margin:5px 0;padding:4px 8px;color:#784100;background:#fff0c7;border:1px solid #edce86;border-radius:6px;line-height:1.4;font-size:12px;font-weight:700;white-space:normal;overflow-wrap:anywhere}

@@ -159,7 +159,7 @@ function renderDashboard() {
   $('#open-count').textContent = data.details.filter(d => !d.blocked && d.date.startsWith(scheduleKey) && (!window.det607Period || window.det607Period.inRange(d.date)) && upcomingDetail(d,today,clock))
     .reduce((total,d) => total + openPositions(d),0);
   const showDetails = (title, list, vacanciesOnly = false) => overviewDialog(title, list.map(d =>
-    `${portalDate(d.date,'year')} · ${d.type} · Report ${d.report} · Ceremony ${d.time}${d.origin?" · "+d.origin:""} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
+    `${portalDate(d.date,'year')} · ${d.type} · Report ${d.report} · Ceremony ${d.time}${d.origin?" · "+d.origin:""}${window.det607PendingLabel?.(d)?" · "+window.det607PendingLabel(d):""} · ${vacanciesOnly ? s.slots(d) : openPositions(d)} open`), i => window.detailModal(list[i].id));
   const showUpcoming = () => showDetails('Upcoming flag details (' + upcoming.length + ')', upcoming);
   const cards = $$('.metrics article');
   function card(index,label,value,caption,link,action) {
@@ -205,11 +205,11 @@ function renderDashboard() {
   card(admin ? 1 : 3,admin ? 'Open positions' : 'Open '+(profile.cadet_type || '')+' positions',open,
     (admin ? counts.gmcOpen+' GMC + '+counts.pocOpen+' POC · ' : '') + vacancies.length+' upcoming details with openings','View vacancies',()=>showDetails('Open positions ('+open+')',vacancies,true));
   $('#today-title').textContent = new Date(today+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
-  $('#today-details').innerHTML = todayRows.map((d,i)=>`<div class="detail-row"><span class="detail-type">${d.type}</span><span>Report ${d.report} · Ceremony ${d.time}</span><div class="detail-people">${people(d)}</div><button type="button" class="secondary" data-today-row="${i}">View detail</button></div>`).join('') ||
+  $('#today-details').innerHTML = todayRows.map((d,i)=>`<div class="detail-row"><span class="detail-type">${d.type}</span>${window.det607PendingBadge?.(d)||""}<span>Report ${d.report} · Ceremony ${d.time}</span><div class="detail-people">${people(d)}</div><button type="button" class="secondary" data-today-row="${i}">View detail</button></div>`).join('') ||
     '<p class="muted">'+(today < overviewRange.start || today > overviewRange.end ? 'Today is outside the selected dates.' : 'No details scheduled today.')+'</p>';
   $$('[data-today-row]').forEach((button,i)=>button.onclick=()=>window.detailModal(todayRows[i].id));
   $('#view-all-upcoming').onclick = showUpcoming;
-  $('#upcoming').innerHTML = upcoming.slice(0,4).map(d=>`<div class="timeline-item"><div class="date-box">${portalDate(d.date,'weekday')}<small>${Number(d.date.slice(-2))} ${portalDate(d.date,'month')}</small></div><div><strong>${d.type} · ${d.time}</strong><p>Report ${d.report} · ${openPositions(d)} positions open</p></div></div>`).join('') || '<p class="muted">No upcoming details in this range.</p>';
+  $('#upcoming').innerHTML = upcoming.slice(0,4).map(d=>`<div class="timeline-item"><div class="date-box">${portalDate(d.date,'weekday')}<small>${Number(d.date.slice(-2))} ${portalDate(d.date,'month')}</small></div><div><strong>${d.type} · ${d.time}</strong><p>Report ${d.report} · ${openPositions(d)} positions open</p>${window.det607PendingBadge?.(d)||""}</div></div>`).join('') || '<p class="muted">No upcoming details in this range.</p>';
 }
 window.det607RenderOrganizationDashboard = window.det607RefreshCadetDashboard = renderDashboard;
 const det607ShowView = showView;

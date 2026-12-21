@@ -25,6 +25,27 @@
     toast(message + (result.error ? ' Email notification could not be verified.' : ''));
   }
 
+  // Only mark the signed-in member's own requests, even on the admin calendar.
+  const pending = new Map();
+  const shiftKey = detail => detail.date + '/' + detail.type.toUpperCase();
+  window.det607PendingLabel = detail => pending.get(shiftKey(detail)) || '';
+  window.det607PendingBadge = detail => {
+    const me = window.det607CurrentProfile?.id;
+    if (!me || !(detail.cadetIds?.includes(me) || detail.pocId === me)) return '';
+    return '<span data-pending-shift="' + text(shiftKey(detail)) + '">' + window.det607PendingLabel(detail) + '</span>';
+  };
+  function syncPending(rows) {
+    pending.clear();
+    for (const row of rows) {
+      if (row.status !== 'OPEN' || row.requester_id !== state.profile.id) continue;
+      const key = row.detail_date + '/' + row.detail_type.toUpperCase();
+      pending.set(key, pending.has(key) ? 'Coverage and swap pending' : row.kind + ' pending');
+    }
+    document.querySelectorAll('[data-pending-shift]').forEach(el => {
+      el.textContent = pending.get(el.dataset.pendingShift) || '';
+    });
+  }
+
   function requestCard(request, action) {
     const accepted = request.accepted_by_name ? `<p class="muted"><strong>Coverage:</strong> ${text(request.accepted_by_name)}${request.status === 'APPROVED' ? ' (assigned by an administrator)' : ''}</p>` : '';
     return `<article class="request-card coverage-request-card"><div class="date-pill">${text(kind(request.detail_type))}<small>${text(request.status.replace('_', ' '))}</small></div><div class="card-main"><h3>${text(request.requester_name)} · ${text(dateLabel(request.detail_date))}</h3><p>${text(kind(request.detail_type))} · Report ${text(time(request.report_time))} · Ceremony ${text(time(request.ceremony_time))}</p><p>“${text(request.reason)}”</p>${accepted}</div>${action ? `<div class="card-actions">${action}</div>` : ''}</article>`;
@@ -72,6 +93,7 @@
     if (!profile || !window.det607Supabase) return;
     const ticket = ++revision;
     if (state.profile?.id !== profile.id) {
+      syncPending([]);
       state.requests = [];
       state.swaps = [];
       byId('#request-list').textContent = 'Loading requests...';
@@ -81,6 +103,7 @@
     const [coverageResult, swapResult] = await Promise.all([window.det607Supabase.rpc('get_coverage_requests'), window.det607Supabase.rpc('get_swap_requests')]);
     if (ticket !== revision || window.det607CurrentProfile?.id !== profile.id) return;
     if (coverageResult.error || swapResult.error) { state.requests = state.swaps = [];
+      syncPending([]);
       window.det607CoverageRequests = [];
       byId('#request-count').textContent = '-';
       byId('#request-list').innerHTML = '<p>Requests could not load.</p><button class="secondary" id="retry-requests">Retry</button>';
@@ -95,6 +118,7 @@
       ...state.requests.map(r => ({...r, kind:'Coverage'})),
       ...state.swaps.map(r => ({...r, kind:'Swap'}))
     ];
+    syncPending(window.det607OverviewRequests);
     renderCoverageRequests();
     window.det607RefreshCadetDashboard?.();
   }
@@ -105,7 +129,7 @@
     const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
     if (!eligible.length) return toast('No eligible shifts in these dates. Check the selected month and your open requests.');
     const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
-    modal(`<p class="eyebrow">COVERAGE REQUEST</p><h2>Request coverage</h2><p class="muted">Only active ${text(state.profile.cadet_type)} cadets without another assignment on that day can accept. Your position remains yours until coverage is accepted or placed by an administrator.</p><div class="form-row"><label>Your assigned flag detail</label><select id="coverage-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="coverage-reason" rows="4" maxlength="500" placeholder="Briefly explain why coverage is needed." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-coverage-request">Post request</button></div>`);
+    modal(`<p class="eyebrow">COVERAGE REQUEST</p><h2>Request coverage</h2><p class="muted">Another ${text(state.profile.cadet_type)} cadet who is free that day takes your shift. You do not take one in return. You must report until someone accepts or a Super Admin assigns coverage.</p><div class="form-row"><label>Your assigned flag detail</label><select id="coverage-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="coverage-reason" rows="4" maxlength="500" placeholder="Briefly explain why coverage is needed." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-coverage-request">Post request</button></div>`);
     byId('#save-coverage-request').onclick = async () => {
       const button = byId('#save-coverage-request');
       const reason = byId('#coverage-reason').value.trim();
@@ -123,7 +147,7 @@
     const eligible = (assignments || []).filter(r => window.det607Period.inRange(r.detail_date));
     if (!eligible.length) return toast('No eligible shifts in these dates. Check the selected month and your open requests.');
     const options = eligible.map(item => `<option value="${item.assignment_id}">${text(dateLabel(item.detail_date))} — ${text(kind(item.detail_type))} (${text(time(item.ceremony_time))})</option>`).join('');
-    modal(`<p class="eyebrow">SHIFT SWAP</p><h2>Offer a shift swap</h2><p class="muted">A matching ${text(state.profile.cadet_type)} cadet can exchange a shift with you immediately. Both of you must be free on the day you receive.</p><div class="form-row"><label>Your shift to offer</label><select id="swap-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="swap-reason" rows="4" maxlength="500" placeholder="Briefly explain why you want to swap." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-swap-request">Post swap</button></div>`);
+    modal(`<p class="eyebrow">SHIFT SWAP</p><h2>Offer a shift swap</h2><p class="muted">Another ${text(state.profile.cadet_type)} cadet chooses a shift to give you in return. When they confirm, the trade is final without another approval. You must report for your original shift until then.</p><div class="form-row"><label>Your shift to offer</label><select id="swap-assignment">${options}</select></div><div class="form-row"><label>Reason</label><textarea id="swap-reason" rows="4" maxlength="500" placeholder="Briefly explain why you want to swap." required></textarea></div><div class="modal-actions"><button class="secondary" data-dismiss-portal-modal>Cancel</button><button class="primary" id="save-swap-request">Post swap</button></div>`);
     byId('#save-swap-request').onclick = async () => { const reason = byId('#swap-reason').value.trim(); if (!reason) return toast('Enter a brief swap reason.'); const button = byId('#save-swap-request'); button.disabled=true; button.textContent='Posting…'; const { data: requestId, error: createError } = await window.det607Supabase.rpc('create_swap_request',{target_assignment_id:byId('#swap-assignment').value,request_reason:reason}); if (createError) { button.disabled=false;button.textContent='Post swap';return toast(createError.message); } await finishRequest(requestId, 'CREATED', 'Swap request posted.'); };
   }
 

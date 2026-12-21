@@ -23,23 +23,35 @@ const {chromium}=require('playwright');
   window.overviewClock=()=> '0700';
   window.currentRequest=()=>true;
   window.toast=()=>{};
-  window.calls=[];
+  window.calls=[]; window.mine=['coverage','swap'];
   const row={detail_date:'2098-01-06',detail_type:'REVEILLE',report_time:'08:25',ceremony_time:'08:30',assignment_id:'own',status:'OPEN',requester_id:'another',requester_type:cls,can_accept:true,id:'other'};
   window.det607Supabase={rpc:async(name,args)=>{
     calls.push(name);
-    if(name.endsWith('_requests'))return {data:[row,{...row,id:'mine',requester_id:'me',can_accept:false}]};
+    if(name.endsWith('_requests'))return {data:mine.some(k=>name.includes(k))?[row,{...row,id:'mine',requester_id:'me',can_accept:false}]:[row]};
     if(name.startsWith('get_my'))return {data:[{...row,detail_date:'2098-01-07'}]};
     return {data:'id'};
   },functions:{invoke:async()=>({error:'offline'})},auth:{getSession:async()=>({data:{session:null}})}};
  },cls);
  await page.addScriptTag({content:read('coverage.js')});
+ await page.evaluate(()=>{
+   const d={date:'2098-01-06',type:'Reveille',cadetIds:['me']};
+   const badge=document.createElement('div');
+   badge.id='example';
+   badge.innerHTML=det607PendingBadge(d)+det607PendingBadge({...d,type:'Retreat'});
+   document.body.append(badge);
+ });
+ const mark=page.locator('#example [data-pending-shift]');
+ assert.equal(await mark.first().textContent(),'Coverage and swap pending');
+ assert.equal(await mark.last().textContent(),'');
  for(const kind of ['coverage','swap']){
  await page.click('#new-'+kind+'-request');
  await page.fill('#'+kind+'-reason','Test');
  await page.click('#save-'+kind+'-request');
  await page.click('[data-'+kind+'-cancel]');
  assert(!await page.evaluate(k=>calls.includes('cancel_'+k+'_request'),kind));
+ await page.evaluate(k=>window.mine=mine.filter(x=>x!==k),kind);
  await page.click('#confirm-coverage-cancel');
+ assert.equal(await mark.first().textContent(),kind==='coverage'?'Swap pending':'');
  await page.click('[data-'+kind+'-accept]');
  await page.click(kind==='swap'?'#confirm-swap':'#confirm-coverage-accept');
  await page.waitForSelector('#modal.show',{state:'detached'});
