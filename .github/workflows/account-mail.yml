@@ -17,6 +17,6 @@ jobs:
         run: |
           node --check live-auth.js
           node --check roster.js
-          for test in account-mail sign-in invite-create invite reminders email-usage; do
+          for test in recovery-code account-mail sign-in invite-create invite reminders email-usage; do
             node tests/$test.cjs
           done

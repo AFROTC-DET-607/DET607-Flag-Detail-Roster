@@ -21,3 +21,7 @@ enable_signup = false
 [auth.hook.send_email]
 enabled = true
 uri = "pg-functions://postgres/public/det_auth_email"
+
+# Redemption precedes login. Issuance verifies the caller and a fresh password session.
+[functions.assisted-recovery]
+verify_jwt = false

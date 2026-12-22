@@ -20,8 +20,9 @@
       <form id="sign-in-form" class="auth-form">
         <label>Email<input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
         <label>Password<span class="password-field"><input id="auth-password" type="password" autocomplete="current-password" required placeholder="Your password"><button class="password-toggle" type="button" data-password-toggle="auth-password" aria-label="Show password" aria-pressed="false">Show</button></span></label>
-        <button class="primary" type="submit">Sign in</button><button class="auth-recovery-link" id="forgot-password" type="button">Forgot password?</button>
+        <button class="primary" type="submit">Sign in</button><button class="auth-recovery-link" id="forgot-password" type="button">Forgot password?</button><button id="use-code" class="auth-recovery-link" type="button">Use recovery code</button>
       </form>
+      <div id="code-panel" hidden></div>
       <p id="auth-message" class="auth-message">Accounts are created by the roster administrator.</p>
     </div>
   </section>
@@ -124,7 +125,8 @@
   <script src="my-schedule.js?v=20261214-personal"></script>
   <script src="month-planner.js?v=20261214-draft"></script>
   <script src="coverage.js?v=20261216-pending"></script>
-  <script src="roster.js?v=20261213-queue"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
+  <script src="assisted-recovery.js?v=20261222-code"></script>
+  <script src="roster.js?v=20261222-code"></script><script src="availability.js?v=20261211-clarified-assignment-note"></script>
   <script src="email-usage.js?v=20261222-health"></script>
   <script src="audit-log.js?v=20261213-pages"></script>
   <script src="assignment-notes.js?v=20261213-weekdays"></script>
