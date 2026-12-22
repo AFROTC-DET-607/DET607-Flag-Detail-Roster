@@ -52,9 +52,10 @@ Deno.serve(async request => {
     let subject=subjectInput, html=htmlInput;
     if (counselingEmail) {
       if (!isAdmin && !isPoc) return json({ error: "POC or administrator access is required" }, 403);
-      const { data: caseRow, error: caseError } = await service.from("counseling_cases")
+      const { data: caseRow, error: caseError } = await userClient.from("counseling_cases")
         .select("id,cadet_id,initiated_by,status").eq("id", entityId).maybeSingle();
-      if (caseError || !caseRow || caseRow.cadet_id !== recipientId || caseRow.status !== "AWAITING_CADET_SIGNATURE") {
+      if (caseError) return json({error:"Counseling lookup failed"},503);
+      if (!caseRow || caseRow.cadet_id !== recipientId || caseRow.status !== "AWAITING_CADET_SIGNATURE") {
         return json({ error: "This counseling notice is unavailable" }, 404);
       }
       if (!isAdmin && caseRow.initiated_by !== user.id) return json({ error: "Only the initiating POC may send this counseling notice" }, 403);

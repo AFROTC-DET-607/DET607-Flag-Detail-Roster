@@ -1,0 +1,22 @@
+name: Account and mail checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  account-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check sign-in, invitations, recovery, and mail without live credentials
+        run: |
+          node --check live-auth.js
+          node --check roster.js
+          for test in account-mail sign-in invite-create invite reminders email-usage; do
+            node tests/$test.cjs
+          done

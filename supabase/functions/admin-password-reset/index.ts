@@ -37,16 +37,19 @@ Deno.serve(async request => {
     if (!cadetId || cadetId === user.id) return respond({ error: "Choose an active cadet account." }, 400);
 
     const admin = createClient(url, serviceKey);
-    const { data: cadet, error: cadetError } = await admin
+    const { data: cadet, error: cadetError } = await userClient
       .from("profiles")
       .select("id, full_name, email, active, onboarding_complete")
       .eq("id", cadetId)
       .maybeSingle();
-    if (cadetError || !cadet) return respond({ error: "Cadet account was not found." }, 404);
+    if (cadetError) return respond({error:"Roster lookup failed. Retry later."},503);
+    if (!cadet) return respond({ error: "Cadet account was not found." }, 404);
     if (!cadet.active || !cadet.onboarding_complete || !cadet.email) {
       return respond({ error: "Only an active cadet who has completed onboarding can receive a password-reset link." }, 400);
     }
 
+    const gate = await admin.rpc("det_reset_allowed",{member_id:cadet.id,address:cadet.email});
+    if (gate.error || !gate.data) return respond({error:"Check this member's sign-in email and roster status before retrying."},409);
     const {error}=await admin.rpc("queue_det_mail",{
       person:cadet.id,kind_in:"PASSWORD_RESET",category_in:"PROFILE",entity_in:cadet.id,
       title:"Reset your DET 607 Flag Detail password",

@@ -3,9 +3,27 @@
   let revision=0;
   const allowed=()=>window.det607CurrentProfile?.admin_level==='SUPER_ADMIN';
   const fmt = value=>new Date(value).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/New_York'})+' ET';
+  async function health(seq){
+    const line=el('health');
+    try {
+      const {data:h,error}=await window.det607Supabase.rpc('det_access_health');
+      if(seq!==revision||!allowed())return;
+      if(error || !h || typeof h.scheduler!=='boolean')throw Error();
+      const issues=h.scheduler?[]:['Email scheduler overdue'];
+      for(const [key,label] of Object.entries({permissions:'permission problems',mismatches:'account mismatches',unlinked:'unlinked logins',delayed:'account emails waiting over 10 minutes',failed:'failed or expired account emails in 24 hours'})){
+        if(!Number.isInteger(h[key]))throw Error();
+        if(h[key]) issues.push(h[key]+' '+label);
+      }
+      line.textContent=issues.length?issues.join(' · '):'Roster accounts, permissions and email queue checked. No issues detected.';
+      line.style.color=issues.length?'#a12a23':'#17694e';
+    }catch{
+      if(seq===revision && allowed()){line.textContent='Account checks unavailable. Refresh to retry.';line.style.color='#a12a23';}
+    }
+  }
   async function load(){
     if(!allowed()) return;
     const seq=++revision;
+    void health(seq);
     el('status').textContent='Checking email usage…';
     try {
       const {data:d,error}=await window.det607Supabase.rpc('det_email_usage');
@@ -38,6 +56,7 @@
   }
   document.addEventListener('det607:profile',()=>{
     revision++;
+    el('health').textContent='';
     el('nav').hidden=!allowed();
     el('body').hidden=true;
     el('rows').replaceChildren();

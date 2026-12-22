@@ -19,8 +19,10 @@ begin
  perform set_config('request.jwt.claim.sub',members[1]::text,true);
  r:=public.create_coverage_request(a,'test');
  s:=public.create_swap_request(a,'test');
+ if public.det_request_notice(s,'CREATED') is null then raise exception 'requester notice';end if;
  if exists(select from public.get_swap_requests() where id=s and can_accept) then raise exception 'self'; end if;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
+ if public.det_request_notice(s,'CREATED') is not null then raise exception 'outsider notice';end if;
  if exists(select from public.get_coverage_requests() where id=r) or exists(select from public.get_swap_requests() where id=s) then raise exception 'cross class'; end if;
  perform set_config('request.jwt.claim.sub',reviewer::text,true);
  if not exists(select from public.get_coverage_requests() where id=r) or not exists(select from public.get_swap_requests() where id=s) then raise exception 'review'; end if;
@@ -47,6 +49,7 @@ begin
  if not exists(select from public.get_coverage_requests() where id=r and can_accept) then raise exception 'coverage missing';end if;
  begin perform public.admin_assign_coverage_request(r,members[3]); raise exception 'placement allowed'; exception when others then if sqlerrm not like 'Super Admin%' then raise;end if;end;
  c:=public.accept_coverage_request(r);
+ if public.det_request_notice(r,'RESOLVED') is null then raise exception 'coverage confirmation';end if;
  reset role;
  if not exists(select from public.shift_requests where id=s and status='CANCELLED') then raise exception 'swap left open';end if;
  if not exists(select from public.assignments where id=c and cadet_id=members[3] and detail_id=d1) then raise exception 'transfer';end if;

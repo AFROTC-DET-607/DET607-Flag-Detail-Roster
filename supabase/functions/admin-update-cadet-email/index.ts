@@ -29,10 +29,12 @@ Deno.serve(async request => {
   if (!cadetId || !/^\S+@\S+\.\S+$/.test(normalizedEmail)) return respond({ error: "A valid cadet email address is required" }, 400);
 
   const admin = createClient(url, serviceKey);
-  const { data: target, error: targetError } = await admin.from("profiles").select("id,email").eq("id", cadetId).maybeSingle();
-  if (targetError || !target) return respond({ error: "Roster account not found" }, 404);
+  const { data: target, error: targetError } = await userClient.from("profiles").select("id,email").eq("id", cadetId).maybeSingle();
+  if (targetError) return respond({error:"Roster lookup failed. Retry later."},503);
+  if (!target) return respond({ error: "Roster account not found" }, 404);
   if (target.email === normalizedEmail) return respond({ ok: true, email: normalizedEmail });
-  const { data: duplicate } = await admin.from("profiles").select("id").eq("email", normalizedEmail).neq("id", cadetId).maybeSingle();
+  const { data: duplicate, error: lookupError } = await userClient.from("profiles").select("id").eq("email", normalizedEmail).neq("id", cadetId).maybeSingle();
+  if (lookupError) return respond({error:"Could not check for a duplicate email."},503);
   if (duplicate) return respond({ error: "That email address is already assigned to another roster account" }, 409);
 
   const { error: authError } = await admin.auth.admin.updateUserById(cadetId, { email: normalizedEmail, email_confirm: true });
@@ -40,7 +42,8 @@ Deno.serve(async request => {
 
   const { data: savedEmail, error: profileError } = await userClient.rpc("super_admin_update_cadet_email", { target_id: cadetId, new_email: normalizedEmail });
   if (profileError) {
-    await admin.auth.admin.updateUserById(cadetId, { email: target.email, email_confirm: true });
+    const rollback = await admin.auth.admin.updateUserById(cadetId, { email: target.email, email_confirm: true });
+    if (rollback.error) return respond({error:"Email change incomplete. Review sign-in and roster addresses before retrying."},500);
     return respond({ error: `Email change was reversed because the roster record could not be updated: ${profileError.message}` }, 500);
   }
   return respond({ ok: true, email: savedEmail || normalizedEmail });

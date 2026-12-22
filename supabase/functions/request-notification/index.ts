@@ -27,14 +27,10 @@ Deno.serve(async request => {
     if (!requestId || !["CREATED", "RESOLVED"].includes(action)) return reply({ error: "Invalid request notification" }, 400);
 
     const admin = createClient(url, service);
-    const { data: requestRow, error } = await admin.from("shift_requests").select("id,request_type,requester_id,accepted_by,status,reason,source_assignment_id,profiles!shift_requests_requester_id_fkey(full_name,cadet_type),assignments!shift_requests_source_assignment_id_fkey(detail_id,position,details(detail_date,detail_type,report_time,ceremony_time))").eq("id", requestId).single();
-    if (error || !requestRow) return reply({ error: "Request not found" }, 404);
-    const requester = requestRow.profiles as unknown as { full_name: string; cadet_type: string };
-    const assignment = requestRow.assignments as unknown as { detail_id: string; position: string; details: { detail_date: string; detail_type: string; report_time: string; ceremony_time: string } };
-    const detail = assignment.details;
-    const callerProfile = await admin.from("profiles").select("active,admin_level").eq("id", user.id).single();
-    if (callerProfile.error || !callerProfile.data?.active) return reply({ error: "An active roster account is required" }, 403);
-    const staff = ["ADMIN", "SUPER_ADMIN"].includes(callerProfile.data.admin_level || "");
+    const {data:requestRow,error}=await userClient.rpc("det_request_notice",{request_id:requestId,event_action:action});
+    if (error) return reply({error:"Request lookup failed"},503);
+    if (!requestRow) return reply({error:"Request unavailable"},403);
+    const detail=requestRow;
     const requestKind = requestRow.request_type === "SWAP" ? "shift swap" : "coverage request";
     let recipientIds: string[] = [];
     let subject = "";
@@ -46,9 +42,8 @@ Deno.serve(async request => {
       if (recipientError) return reply({ error: "Cannot determine eligible recipients" }, 500);
       recipientIds = (candidates || []).map((row: { id: string }) => row.id);
       subject = `DET 607 ${requestKind} available — ${fullDate(detail.detail_date)}`;
-      html = `<h2>${requestKind === "shift swap" ? "Shift swap" : "Coverage"} available</h2><p><strong>${escapeHtml(requester.full_name)}</strong> has posted a ${requestKind} for <strong>${detail.detail_type === "REVEILLE" ? "Reveille" : "Retreat"}</strong> on <strong>${fullDate(detail.detail_date)}</strong>.</p><p>Report: <strong>${militaryTime(detail.report_time)}</strong>. Ceremony: <strong>${militaryTime(detail.ceremony_time)}</strong>.</p><p><strong>Reason:</strong> ${escapeHtml(requestRow.reason)}</p><p>Sign in to DET 607 Flag Detail Management to review and respond.</p>`;
+      html = `<h2>${requestKind === "shift swap" ? "Shift swap" : "Coverage"} available</h2><p><strong>${escapeHtml(requestRow.full_name)}</strong> has posted a ${requestKind} for <strong>${detail.detail_type === "REVEILLE" ? "Reveille" : "Retreat"}</strong> on <strong>${fullDate(detail.detail_date)}</strong>.</p><p>Report: <strong>${militaryTime(detail.report_time)}</strong>. Ceremony: <strong>${militaryTime(detail.ceremony_time)}</strong>.</p><p><strong>Reason:</strong> ${escapeHtml(requestRow.reason)}</p><p>Sign in to DET 607 Flag Detail Management to review and respond.</p>`;
     } else {
-      if (!staff && requestRow.accepted_by !== user.id) return reply({ error: "Only the accepting cadet or an administrator may announce the result" }, 403);
       if (!["ACCEPTED", "APPROVED"].includes(requestRow.status)) return reply({ error: "This request is not resolved" }, 409);
       recipientIds = [requestRow.requester_id, requestRow.accepted_by].filter(Boolean) as string[];
       subject = `DET 607 ${requestKind} confirmed — ${fullDate(detail.detail_date)}`;

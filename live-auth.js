@@ -843,10 +843,11 @@ async function applySession(session) {
     return;
   }
   // The legacy get_my_profile RPC omits onboarding_complete.
-  const membership = await supabaseClient.from('profiles').select('onboarding_complete')
+  const membership = await supabaseClient.from('profiles').select('onboarding_complete,phone,school_code,other_school_name')
     .eq('id', session.user.id).single();
   if (membership.error) return authStatus('Could not check invitation status. Refresh to retry.', 'error');
   if (!membership.data.onboarding_complete) {
+    Object.assign(profile, membership.data);
     const detailsComplete = Boolean(profile.class_level && profile.phone?.trim() && profile.school_code
       && (profile.school_code !== 'OTHER' || profile.other_school_name?.trim()));
     if (!detailsComplete) return showOnboarding(profile, session.user.email || '', session);
@@ -875,8 +876,13 @@ authForm.addEventListener('submit', async event => {
   if (!supabaseClient) return authStatus('The secure connection is unavailable. Refresh and try again.', 'error');
   if (!document.querySelector('#auth-email')) return;
   const button = authForm.querySelector('button[type="submit"]'); button.disabled = true; authStatus('Signing in…');
-  const { data, error } = await supabaseClient.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value });
-  button.disabled = false;
+  let result;
+  try {
+    result = await supabaseClient.auth.signInWithPassword({ email: $('#auth-email').value.trim(), password: $('#auth-password').value });
+  } catch {
+    return authStatus('Could not connect. Check your connection and try signing in again.', 'error');
+  } finally { button.disabled = false; }
+  const {data,error} = result;
   if (error) {
     const message = /invalid login credentials|invalid email or password/i.test(error.message)
       ? 'Email or password is incorrect.'
@@ -994,6 +1000,11 @@ async function restorePortalSession() {
     authScreen.hidden = false;
     appShell.hidden = true;
     return authStatus('This old invitation is expired or has already been opened. If you set a password, sign in below. Otherwise ask the roster administrator for a new invitation.', 'error');
+  }
+  if (error && tokenType === 'recovery') {
+    sessionStorage.removeItem('det607-password-recovery');
+    history.replaceState({}, document.title, location.pathname);
+    return authStatus('This reset link could not be verified. Request a new link with Forgot password.', 'error');
   }
   if (error) return authStatus(error.message, 'error');
   await applySession(data.session);
