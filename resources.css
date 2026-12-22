@@ -1,0 +1,29 @@
+#resources {color:var(--navy)}
+.rc-bar,.rc-list summary,.rc-grid summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rc-bar{align-items:end;margin-bottom:16px}
+.rc-bar label{flex:1 1 260px;font-weight:700}
+.rc-bar input{display:block;width:100%;margin-top:6px;padding:12px;border:1px solid #c4d6e6;border-radius:7px;background:white;font:inherit;font-weight:400}
+.rc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px;align-items:start}
+.rc-list,.rc-grid section{background:white;border:1px solid #d5e2ef;border-radius:10px;padding:4px 18px}
+.rc-list{border-left:4px solid #1266a3;background:#eef7ff}
+.rc-grid h2{font-size:18px;margin:14px 0}
+.rc-grid details{border-top:1px solid #dde6ef}
+#resources summary{cursor:pointer;padding:14px 0;font-weight:650;line-height:1.45;justify-content:flex-start;list-style:none}
+#resources summary::-webkit-details-marker{display:none}
+#resources summary::before{content:'+';color:#1266a3;font-size:18px}
+#resources details[open]>summary::before{content:'−'}
+.rc-list span,.rc-grid small{font-size:12px;background:#e2effa;color:#134f79;border-radius:5px;padding:3px 7px}
+#resources ol,#resources p,.rc-list label{line-height:1.6;font-size:14px;color:#354e66}
+#resources ol{padding-left:22px;margin:0}
+#resources li{margin-bottom:10px}
+.rc-list label{display:flex;align-items:baseline;gap:8px;padding:7px 0}
+.rc-list input{width:17px;height:17px;flex:none}
+#resources .text-button{margin:6px 0 16px;text-align:left}
+#resources [hidden]{display:none!important}
+@media print{
+  body.rc-print #app-shell > :not(main),body.rc-print main > :not(#resources),body.rc-print > :not(#app-shell),.rc-print #resources button,.rc-print .rc-bar,.rc-print .rc-count{display:none!important}
+  body.rc-print main,body.rc-print #app-shell,.rc-print .rc-grid{display:block!important;margin:0!important;padding:0!important;width:100%!important}
+  .rc-print #resources:before{content:'DET 607 | Administrator Resource Center';font-weight:bold;font-size:20px}
+  .rc-print #resources details{break-inside:avoid}
+  .rc-print .rc-grid section{border:none;padding:0}
+}

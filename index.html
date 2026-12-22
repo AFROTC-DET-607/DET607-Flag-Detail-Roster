@@ -5,6 +5,7 @@
   <title>DET 607 Flag Detail Management</title><link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png"><link rel="stylesheet" href="styles.css?v=20261216-pending"><link rel="stylesheet" href="friday-schedule.css?v=20261103-mobile-schedule"><link rel="stylesheet" href="workload-report.css?v=20260925-workload-placement"><link rel="stylesheet" href="availability.css?v=20261211-super-admin-assignment-notes"><link rel="stylesheet" href="reports.css?v=20261212-report-refresh">
   <link rel="stylesheet" href="month-planner.css?v=20261214-draft">
   <link rel="stylesheet" href="schedule-tools.css?v=20261214-checkin">
+  <link rel="stylesheet" href="resources.css?v=1">
 </head>
 <body>
   <div id="session-loading">
@@ -41,6 +42,7 @@
       <button class="nav" data-view="reports" id="reports-nav" hidden>Reports</button>
       <button class="nav" data-view="email-usage" id="mail-nav" hidden>Email usage</button>
       <button class="nav" data-view="audit" id="audit-nav" hidden>Audit log</button>
+      <button class="nav" data-view="resources" id="resources-nav" hidden>Resource Center</button>
     </nav>
     <div class="side-bottom"><button class="user-card" id="profile-menu" aria-expanded="false" aria-controls="profile-popover"><span class="avatar">MA</span><span><strong>Loading profile</strong><small>Roster account</small></span><b class="profile-chevron">⌄</b></button><div class="profile-popover" id="profile-popover" hidden><strong id="profile-name">Loading profile</strong><small id="profile-email"></small><span id="profile-role">Roster account</span><button id="manage-profile" type="button">My profile & class level</button><button id="sign-out" type="button">Sign out</button></div><button id="reset" hidden type="button"></button></div>
   </aside><button class="mobile-nav-backdrop" id="mobile-nav-backdrop" type="button" aria-label="Close menu"></button>
@@ -104,6 +106,7 @@
         <div class="audit-event"><h3>Queue activity</h3><div style="overflow-x:auto"><table><thead><tr><th>Notification</th><th>Accepted today</th><th>Waiting</th><th>Failed or expired · 7 days</th><th>Issue</th></tr></thead><tbody id="mail-rows"></tbody></table></div><p class="muted" id="mail-empty">No recent queue activity.</p></div>
       </div>
     </section>
+    <section id="resources" class="view" aria-label="Administrator Resource Center"></section>
     <section id="audit" class="view"><div class="section-heading"><div><p class="eyebrow">SUPER ADMIN</p><h2>Organization audit log</h2><p class="muted">Immutable record of roster, schedule, assignment, attendance, request, counseling, and notification activity.</p></div><button class="secondary" id="refresh-audit-log" type="button">Refresh log</button></div><div class="audit-filters"><input id="audit-log-search" type="search" placeholder="Search actor, action, or record"><select id="audit-log-type" aria-label="Filter audit log"><option value="">All activity</option></select><label>Entries per page<select id="audit-size"><option>10</option><option>50</option><option>100</option><option value="all">All</option></select></label></div><div class="audit-range"><span id="audit-count" tabindex="-1" role="status"></span><nav class="audit-pages" aria-label="Audit pages above results"></nav></div><div id="audit-log-list" class="audit-log"><p class="muted">Audit log is available only to the Super Admin.</p></div><nav class="audit-pages" aria-label="Audit pages below results"></nav></section>
     <section id="assignment-notes" class="view"><div class="section-heading"><div><p class="eyebrow">SUPER ADMIN</p><h2>Member assignment notes</h2><p class="muted">Review every submitted member note before making manual assignments. Notes are guidance only; members may still be assigned.</p></div><button class="secondary" id="refresh-assignment-notes" type="button">Refresh notes</button></div><div class="assignment-notes-filters"><input id="assignment-notes-search" type="search" placeholder="Search member or note"><select id="assignment-notes-classification" aria-label="Filter by classification"><option value="">All classifications</option><option value="GMC">GMC</option><option value="POC">POC</option><option value="CADRE">Cadre</option></select></div><div id="assignment-notes-list" class="assignment-notes-list"><p class="muted">Assignment notes are available only to the Super Admin.</p></div></section>
 
@@ -119,8 +122,9 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=20260922"></script>
-  <script src="app.js?v=20261216-pending"></script>
+  <script src="app.js?v=20261222-guides"></script>
   <script src="period.js?v=20261213-compact"></script>
+  <script src="resources.js?v=1"></script>
   <script src="live-auth.js?v=20261222-health"></script>
   <script src="my-schedule.js?v=20261214-personal"></script>
   <script src="month-planner.js?v=20261214-draft"></script>
