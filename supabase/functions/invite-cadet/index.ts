@@ -32,7 +32,8 @@ Deno.serve(async request => {
     }
 
     const admin = createClient(url, serviceKey);
-    const { data: existing, error: lookup } = await admin.from("profiles").select("id,active,onboarding_complete").eq("email",normalizedEmail).maybeSingle();
+    // Roster reads use the verified administrator session and its row policies.
+    const { data: existing, error: lookup } = await userClient.from("profiles").select("id,active,onboarding_complete").eq("email",normalizedEmail).maybeSingle();
     if (lookup) return reply({error:"Unable to check roster membership"},500);
     if (existing && (!existing.active || existing.onboarding_complete)) return reply({error:"Only pending invitations may be resent."},409);
     let memberId = existing?.id;
