@@ -13,3 +13,11 @@ verify_jwt = false
 # Setup verifies a high-entropy invitation before the member has a session.
 [functions.accept-invite]
 verify_jwt = false
+
+# Apply migration 0078 before enabling the roster-only email hook.
+[auth]
+enable_signup = false
+
+[auth.hook.send_email]
+enabled = true
+uri = "pg-functions://postgres/public/det_auth_email"

@@ -31,27 +31,29 @@ Deno.serve(async request => {
       return reply({ error: "Enter a name (120 characters max), valid email, and classification" }, 400);
     }
 
-    const { data: existingProfile } = await userClient.from("profiles").select("id").eq("email", normalizedEmail).maybeSingle();
     const admin = createClient(url, serviceKey);
-    let inviteResult = await admin.auth.admin.generateLink({
-      type: existingProfile ? "recovery" : "invite", email: normalizedEmail,
-      options: { redirectTo: "https://det607flagdetail.com/?invite=1", data: { full_name: fullName } },
-    });
-    if (inviteResult.error?.message.toLowerCase().includes("already registered")) {
-      inviteResult = await admin.auth.admin.generateLink({ type: "recovery", email: normalizedEmail, options: { redirectTo: "https://det607flagdetail.com/?invite=1" } });
+    const { data: existing, error: lookup } = await admin.from("profiles").select("id,active,onboarding_complete").eq("email",normalizedEmail).maybeSingle();
+    if (lookup) return reply({error:"Unable to check roster membership"},500);
+    if (existing && (!existing.active || existing.onboarding_complete)) return reply({error:"Only pending invitations may be resent."},409);
+    let memberId = existing?.id;
+    if (!memberId) {
+      const {data,error} = await admin.auth.admin.generateLink({type:"invite",email:normalizedEmail,options:{data:{full_name:fullName}}});
+      if(error || !data.user) return reply({error:"Unable to create invitation. Check the roster or contact the Super Admin."},400);
+      memberId=data.user.id;
     }
-    const { data: invited, error: inviteError } = inviteResult;
-    if (inviteError || !invited.user || !invited.properties?.action_link) return reply({ error: inviteError?.message || "Invite could not be created" }, 400);
     const { error: profileError } = await userClient.rpc("admin_create_invited_cadet_profile", {
-      target_id: invited.user.id, new_name: fullName, new_email: normalizedEmail, new_cadet_type: cadetType,
+      target_id: memberId, new_name: fullName, new_email: normalizedEmail, new_cadet_type: cadetType,
     });
-    if (profileError) return reply({ error: profileError.message }, 500);
+    if (profileError) {
+      if (!existing) await admin.rpc("det_abandon_invitation",{person:memberId});
+      return reply({error:"Roster setup failed. Contact the Super Admin."},500);
+    }
 
     const guidance = cadetType === "CADRE"
       ? "After onboarding, Cadre accounts can review published operations. Flag-detail self-signup is reserved for eligible GMC and POC cadets. Administrator access is managed by DET 607."
       : "After onboarding, you can view published schedules, select eligible flag-detail positions, check in for assigned details, and review your counseling records.";
     const {error}=await admin.rpc("queue_det_mail",{
-      person:invited.user.id,kind_in:"INVITE",category_in:"PROFILE",entity_in:invited.user.id,
+      person:memberId,kind_in:"INVITE",category_in:"PROFILE",entity_in:memberId,
       title:"You are invited to DET 607 Flag Detail Management",
       body:`<h2>Welcome to DET 607 Flag Detail Management</h2><p>Hello ${escapeHtml(fullName)},</p><p>You have been invited to join the DET 607 flag-detail roster as <strong>${escapeHtml(cadetType)}</strong>.</p><p>Use the secure link below to create your password, then complete your profile with your phone number, class level, and school.</p><p><a href="DET607_SECURE_LINK">Create your account</a></p><p>${escapeHtml(guidance)}</p><p>If you were not expecting this invitation, you may disregard this email.</p>`
     });

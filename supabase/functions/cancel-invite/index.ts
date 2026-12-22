@@ -15,8 +15,6 @@ Deno.serve(async request => {
 
   const url = Deno.env.get("SUPABASE_URL")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>;
-  const service = Object.values(secretKeys).find(value => typeof value === "string") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const userClient = createClient(url, anon, { global: { headers: { Authorization: token } } });
   const { data: { user }, error: userError } = await userClient.auth.getUser();
   if (userError || !user) return new Response(JSON.stringify({ error: "Invalid session" }), { status: 401, headers });
@@ -26,9 +24,6 @@ Deno.serve(async request => {
 
   const { cadetId } = await request.json();
   if (!cadetId) return new Response(JSON.stringify({ error: "Cadet record is required" }), { status: 400, headers });
-  const admin = createClient(url, service);
-  const { error: authError } = await admin.auth.admin.deleteUser(cadetId);
-  if (authError) return new Response(JSON.stringify({ error: authError.message }), { status: 400, headers });
   const { error: profileError } = await userClient.rpc("admin_delete_pending_invite", { target_id: cadetId });
   if (profileError) return new Response(JSON.stringify({ error: profileError.message }), { status: 500, headers });
   return new Response(JSON.stringify({ ok: true }), { headers });

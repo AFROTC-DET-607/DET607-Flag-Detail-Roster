@@ -46,13 +46,15 @@ Deno.serve(async request=>{
         if(error || !secret) throw Error("invite unavailable");
         if(secret==="resume"){
           payload.subject="Finish your DET 607 profile";
-          payload.html='<h2>DET 607 Flag Detail Management</h2><p>Your password is already set. <a href="https://det607flagdetail.com/">Sign in</a> to finish your profile. If needed, select Forgot password on the sign-in page.</p>';
+          payload.html='<h2>DET 607 Flag Detail Management</h2><p>Your password is already set. <a href="https://det607flagdetail.com/">Sign in</a> to finish your profile. If you cannot sign in, contact the Super Admin for setup assistance.</p>';
         } else {
           payload.html=payload.html.replace('href="DET607_SECURE_LINK"','href="https://det607flagdetail.com/#setup='+secret+'"')
             +'<p>Valid for seven days from sending. You can reopen this link until you save your password. Use the newest invitation. After saving, sign in to finish your profile.</p>';
         }
       } else if(auth){
         // No login tokens are stored in the queue, logs, or usage dashboard.
+        const gate=await client.rpc("det_reset_allowed",{member_id:job.member,address:job.email});
+        if(gate.error || gate.data!==true) throw Error("recipient unavailable");
         const mode="recovery";
         const options={redirectTo:"https://det607flagdetail.com/?"+mode+"=1"};
         const {data:link,error}=await client.auth.admin.generateLink({type:"recovery",email:job.email,options});

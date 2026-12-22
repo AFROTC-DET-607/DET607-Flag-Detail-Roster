@@ -904,11 +904,14 @@ document.addEventListener('click', async event => {
   const email = document.querySelector('#auth-email')?.value.trim();
   if (!email) return authStatus('Enter your roster email address, then select Forgot password.', 'error');
   recoveryButton.disabled = true;
-  authStatus('Sending password recovery email…');
-  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/?recovery=1` });
-  recoveryButton.disabled = false;
-  if (error) return authStatus(error.message, 'error');
-  authStatus('If this email is registered, a password recovery link has been sent. Open that link to set a new password.', 'success');
+  authStatus('Checking your request...', 'info');
+  try {
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: location.origin+'/?recovery=1' });
+    if (error && error.status !== 429 && error.status !== 400) throw error;
+    authStatus('If the account is eligible, a reset link will arrive by email. Allow a few minutes. For invitation or sign-in help, contact your Super Admin.', 'success');
+  } catch {
+    authStatus('Password recovery is temporarily unavailable. Try again later or contact your Super Admin.', 'error');
+  } finally { recoveryButton.disabled = false; }
 });
 async function openSetupLink(secret) {
   authScreen.hidden = false;
