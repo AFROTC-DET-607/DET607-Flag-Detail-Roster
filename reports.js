@@ -246,9 +246,8 @@
         'Signed at':stamp(c?.signed_at),Waived:w?'Yes':'No','Waived by':name(w?.granted_by),'Waived at':stamp(w?.created_at)});
     }
     add('noShows',missed);
-    add('notes',data.notes.filter(n=>allowed(people.get(n.member_id)) && n.note?.trim() &&
-      n.month_start.slice(0,7)>=filters.from.slice(0,7) && n.month_start.slice(0,7)<=filters.to.slice(0,7))
-      .map(n=>({...identity(people.get(n.member_id)),'Month submitted':n.month_start.slice(0,7),'Assignment note':n.note,'Last updated':stamp(n.updated_at),Revision:n.revision})));
+    add('notes',data.notes.filter(n=>allowed(people.get(n.member_id)) && n.note?.trim())
+      .map(n=>({...identity(people.get(n.member_id)),'Month submitted':n.month_start.slice(0,7),'Assignment note':n.note,'Last updated':stamp(n.updated_at)})));
     return result;
   }
   function exportWorkbook(sheets,filters){

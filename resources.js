@@ -55,7 +55,7 @@
         'After a reset, verify the month before planning and publishing again. Never reset a month just to change your view.'],
       ['Record or review availability notes','assignment-notes',true,
         'A member chooses Report availability note or Update availability note and describes recurring conflicts, including the relevant day and ceremony. No calendar selection is needed.',
-        'Open Assignment notes and choose Refresh notes to review submissions. Read the member’s note before placement and clarify uncertain conflicts directly.',
+        'Notes carry forward until changed or deleted. Members can edit twice per calendar month. In Assignment notes, choose Edit note or Delete note and confirm. Super Admin corrections do not use a member edit. Read the member’s note before placement and clarify uncertain conflicts directly.',
         'These notes guide manual assignments. They do not block scheduling, change an existing duty or replace a coverage request.'],
       ['Fill vacancies and check assignment notes','open',true,
         'Check Assignment notes for conflicts. These are scheduling guidance. They do not automatically prevent assignment.',

@@ -30,3 +30,5 @@
 .assignment-note-guidance{margin-top:10px!important;color:var(--muted)!important;font-size:11px!important}
 @media(max-width:720px){.assignment-notes-filters,.assignment-notes-list{grid-template-columns:1fr}.assignment-note-heading{flex-wrap:wrap}}
 @media(max-width:720px){.availability-summary-card,.availability-admin{padding:14px}.availability-toolbar{align-items:flex-start;flex-direction:column}.availability-month{width:100%}.availability-month input{flex:1}.availability-person{grid-template-columns:1fr auto}.availability-person-dates{grid-column:1/-1;grid-row:2}.availability-dialog-card{padding:22px 18px}.availability-entry-controls{grid-template-columns:1fr 1fr}.availability-entry-controls .secondary{grid-column:1/-1}.availability-dialog-footer{align-items:flex-start;flex-direction:column}.availability-dialog-footer>div{width:100%;justify-content:flex-end}.availability-summary-footer .primary{width:100%}}
+
+.note-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.note-actions [data-delete],#manage-assignment-note [role=alert]{color:var(--red)}#notes-result:not(:empty){padding:10px;background:#e1f6ee;color:#11684f}
